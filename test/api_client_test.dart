@@ -62,5 +62,20 @@ void main() {
       expect(api.absolute('https://cdn/x.png'), 'https://cdn/x.png');
       expect(api.absolute(null), '');
     });
+
+    test('متجر غير محدّث (419 أو مسار غير موجود) يعطي رسالة واضحة', () async {
+      final s = FakeServer()
+        ..on('POST', '/api/mobile/auth/login', (_) => http.Response.bytes(utf8.encode('{"error":{"message":"انتهت صلاحية الصفحة. حدّثها وحاول مرة أخرى.","code":"csrf"}}'), 419))
+        ..on('GET', '/api/mobile/info', (_) => http.Response.bytes(utf8.encode('{"error":{"message":"المسار غير موجود."}}'), 404));
+      final api = ApiClient(client: s.client)..baseUrl = 'https://shop.test';
+      for (final f in [() => api.post('auth/login', {}), () => api.get('info')]) {
+        try {
+          await f();
+          fail('should throw');
+        } on ApiException catch (e) {
+          expect(e.message, ApiClient.outdatedStoreMessage);
+        }
+      }
+    });
   });
 }

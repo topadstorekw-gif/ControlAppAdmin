@@ -109,7 +109,10 @@ class ApiClient {
       throw ApiException('رد غير متوقع من الخادم. تأكد أن رابط المتجر صحيح وأن المتجر محدّث.', status: res.statusCode);
     }
     final err = data is Map ? data['error'] : null;
-    final msg = err is Map && err['message'] is String ? err['message'] as String : (data is Map && data['message'] is String ? data['message'] as String : _defaultMessage(res.statusCode));
+    var msg = err is Map && err['message'] is String ? err['message'] as String : (data is Map && data['message'] is String ? data['message'] as String : _defaultMessage(res.statusCode));
+    // التطبيق لا يستخدم CSRF؛ 419 أو «المسار غير موجود» يعني أن المتجر لم يُحدَّث بعد بواجهات التطبيق
+    final outdated = res.statusCode == 419 || (res.statusCode == 404 && !path.startsWith('/') && !path.startsWith('admin/') && (err is! Map || err['code'] == null));
+    if (outdated) msg = outdatedStoreMessage;
     final ex = ApiException(
       msg,
       status: res.statusCode,
@@ -119,6 +122,8 @@ class ApiClient {
     if (res.statusCode == 401 && token != null && !path.startsWith('auth/')) onUnauthorized?.call();
     throw ex;
   }
+
+  static const outdatedStoreMessage = 'المتجر غير محدّث بواجهات تطبيق الإدارة. ارفع آخر نسخة من المتجر على السيرفر ثم اضغط «تحديث الآن» في لوحة التحكم على الويب، وبعدها سجّل الدخول من التطبيق.';
 
   static String _defaultMessage(int status) => switch (status) {
     401 => 'انتهت الجلسة. سجّل الدخول من جديد.',
