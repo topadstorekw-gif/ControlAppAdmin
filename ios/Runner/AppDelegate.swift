@@ -38,12 +38,12 @@ final class PushBridge: NSObject, FlutterPlugin, UNUserNotificationCenterDelegat
 
   func attach(_ registrar: FlutterPluginRegistrar) {
     let ch = FlutterMethodChannel(name: "com.topadstore.admin/push", binaryMessenger: registrar.messenger())
-    ch.setMethodCallHandler { [weak self] call, result in self?.handle(call, result: result) }
+    ch.setMethodCallHandler { [weak self] call, result in self?.onCall(call, result: result) }
     channel = ch
     registrar.addApplicationDelegate(self)
   }
 
-  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+  private func onCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
     case "getPermission":
       UNUserNotificationCenter.current().getNotificationSettings { s in
