@@ -84,8 +84,8 @@ flutter run           # على محاكي أو جهاز (يحتاج Mac + Xcode)
 
 يبني **GitHub Actions** (`.github/workflows/ios.yml`) التطبيق تلقائياً على Mac مع كل تحديث:
 
-1. افتح تبويب **Actions** في المستودع ← آخر تشغيل لـ «iOS build (IPA)» ← حمّل `TopadAdmin-ipa-N` من Artifacts.
-2. عند إنشاء وسم `v1.0.0` تُنشر الـ IPA في **Releases**.
+1. أسهل طريقة: صفحة **[Releases](../../releases/latest)** — كل تحديث على `main` ينشر نسخة جديدة فيها ملف IPA.
+2. أو من تبويب **Actions** ← آخر تشغيل لـ «iOS build (IPA)» ← حمّل `TopadAdmin-ipa-N` من Artifacts.
 
 ### أ) بدون حساب مطوّر — `TopadAdmin-unsigned.ipa`
 ثبّتها عبر **Sideloadly** أو **AltStore** بحساب Apple ID العادي (تحتاج إعادة توقيع كل 7 أيام).

@@ -135,8 +135,16 @@ jobs:
           retention-days: 30
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: Topad Admin ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('1.0.{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
           files: dist/*.ipa
           generate_release_notes: true
+          body: |
+            ملف IPA لتطبيق إدارة متجر TopadStore على الآيفون.
+            - TopadAdmin-unsigned.ipa: ثبّته عبر Sideloadly أو AltStore بحساب Apple ID (الإشعارات تحتاج حساب مطوّر).
+            - TopadAdmin.ipa (إن وُجد): نسخة موقّعة بحساب Apple Developer.
