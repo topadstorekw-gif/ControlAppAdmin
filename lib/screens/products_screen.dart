@@ -1,0 +1,682 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/api_client.dart';
+import '../core/format.dart';
+import '../core/l10n.dart';
+import '../core/nav.dart';
+import '../core/session.dart';
+import '../widgets/common.dart';
+import 'home_shell.dart';
+
+class ProductsScreen extends StatefulWidget {
+  const ProductsScreen({super.key, this.initialStock = ''});
+
+  final String initialStock;
+
+  @override
+  State<ProductsScreen> createState() => _ProductsScreenState();
+}
+
+class _ProductsScreenState extends State<ProductsScreen> {
+  late String filter = widget.initialStock;
+  String q = '';
+  late final PagedController ctl;
+  int _seen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ctl = PagedController(
+      (page) => apiOf(context).get('admin/products', {'page': page, 'q': q, if (filter == 'low' || filter == 'out') 'stock': filter, if (filter == 'visible' || filter == 'hidden') 'status': filter}),
+      key: 'products',
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final v = context.watch<SyncState>().version;
+    if (v != _seen) {
+      _seen = v;
+      if (ctl.page > 0) ctl.refresh();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('products'))),
+      floatingActionButton: s.can('products_edit')
+          ? FloatingActionButton(
+              heroTag: 'new-product',
+              onPressed: () async {
+                await push(context, const ProductEditScreen());
+                ctl.refresh();
+              },
+              child: const Icon(Icons.add_rounded),
+            )
+          : null,
+      body: Column(
+        children: [
+          SearchField(
+            hint: context.tr('search_products'),
+            onChanged: (v) {
+              q = v;
+              ctl.refresh();
+            },
+          ),
+          FilterChips(
+            value: filter,
+            options: [
+              ('', context.tr('all'), null),
+              ('low', context.tr('low_stock'), null),
+              ('out', context.tr('out_of_stock'), null),
+              ('visible', context.tr('visible'), null),
+              ('hidden', context.tr('hidden'), null),
+            ],
+            onChanged: (v) {
+              setState(() => filter = v);
+              ctl.refresh();
+            },
+          ),
+          ListenableBuilder(
+            listenable: ctl,
+            builder: (context, _) => ctl.meta['total'] == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text('${ctl.meta['total']} ${context.tr('products')}', style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12.5)),
+                    ),
+                  ),
+          ),
+          Expanded(
+            child: PagedList(
+              controller: ctl,
+              emptyIcon: Icons.inventory_2_outlined,
+              itemBuilder: (context, p) => _ProductTile(product: p, onChanged: ctl.refresh, canEdit: s.can('stock_edit')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProductTile extends StatelessWidget {
+  const _ProductTile({required this.product, required this.onChanged, required this.canEdit});
+
+  final Map<String, dynamic> product;
+  final VoidCallback onChanged;
+  final bool canEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = product;
+    final stock = (p['stock'] as num?)?.toInt() ?? 0;
+    final low = (p['low_stock'] as num?)?.toInt() ?? 0;
+    final stockStatus = stock == 0 ? 'cancelled' : (stock <= low ? 'pending' : 'completed');
+    final ar = context.l.isAr;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () async {
+          await push(context, ProductDetailScreen(productId: (p['id'] as num).toInt()));
+          onChanged();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Opacity(opacity: p['is_visible'] == true ? 1 : .45, child: NetImage(p['image']?.toString(), size: 60)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      p['name'].toString(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Text(
+                          Fmt.money(p['price'] as num?, ar: ar),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        if (p['compare_at_price'] != null) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            Fmt.money(p['compare_at_price'] as num?, ar: ar),
+                            style: TextStyle(decoration: TextDecoration.lineThrough, fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        StatusChip(stockStatus, label: '${context.tr('stock')}: $stock', dense: true),
+                        if (p['is_visible'] != true) StatusChip('refunded', label: context.tr('hidden'), dense: true),
+                        if ((p['sku'] ?? '').toString().isNotEmpty) Text(p['sku'].toString(), style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (canEdit)
+                IconButton(
+                  tooltip: context.tr('add_stock'),
+                  icon: const Icon(Icons.add_box_outlined),
+                  onPressed: () async {
+                    final r = await showStockSheet(context, (p['id'] as num).toInt(), stock, low);
+                    if (r != null) onChanged();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// نافذة المخزون: إضافة كمية / خصم / تحديد الكمية + حد التنبيه
+Future<Map<String, dynamic>?> showStockSheet(BuildContext context, int productId, int current, int threshold) => showModalBottomSheet<Map<String, dynamic>>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  builder: (_) => _StockSheet(productId: productId, current: current, threshold: threshold),
+);
+
+class _StockSheet extends StatefulWidget {
+  const _StockSheet({required this.productId, required this.current, required this.threshold});
+
+  final int productId;
+  final int current;
+  final int threshold;
+
+  @override
+  State<_StockSheet> createState() => _StockSheetState();
+}
+
+class _StockSheetState extends State<_StockSheet> {
+  String mode = 'add';
+  final qty = TextEditingController();
+  late final TextEditingController low = TextEditingController(text: '${widget.threshold}');
+
+  int get n => int.tryParse(qty.text) ?? 0;
+  int get result => switch (mode) {
+    'add' => widget.current + n,
+    'subtract' => widget.current - n,
+    _ => n,
+  };
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(context.tr('update_stock'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 14),
+        SegmentedButton<String>(
+          segments: [
+            ButtonSegment(value: 'add', icon: const Icon(Icons.add), label: Text(context.tr('add_stock'))),
+            ButtonSegment(value: 'subtract', icon: const Icon(Icons.remove), label: Text(context.tr('subtract_stock'))),
+            ButtonSegment(value: 'set', icon: const Icon(Icons.edit), label: Text(context.tr('set_stock'))),
+          ],
+          selected: {mode},
+          onSelectionChanged: (v) => setState(() => mode = v.first),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('stock_qty'),
+                controller: qty,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                decoration: InputDecoration(labelText: context.tr('quantity')),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 110,
+              child: TextField(
+                controller: low,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                decoration: InputDecoration(labelText: context.tr('low_threshold')),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final q in [1, 5, 10, 25, 50]) ActionChip(label: Text('+$q'), onPressed: () => setState(() => qty.text = '${n + q}')),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(
+          '${widget.current}  →  $result',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: result < 0 ? Colors.red : Theme.of(context).colorScheme.primary),
+        ),
+        const SizedBox(height: 14),
+        BusyButton(
+          key: const Key('save_stock'),
+          label: context.tr('save'),
+          icon: Icons.check_rounded,
+          onPressed: result < 0 || (qty.text.isEmpty && mode != 'set')
+              ? null
+              : () async {
+                  final r = await run(
+                    apiOf(context).post('products/${widget.productId}/stock', {'mode': mode, 'qty': n, if (int.tryParse(low.text) != null) 'low_stock_threshold': int.parse(low.text)}),
+                  );
+                  if (r != null && context.mounted) Navigator.pop(context, r);
+                },
+        ),
+      ],
+    ),
+  );
+}
+
+class ProductDetailScreen extends StatefulWidget {
+  const ProductDetailScreen({super.key, required this.productId});
+
+  final int productId;
+
+  @override
+  State<ProductDetailScreen> createState() => _ProductDetailScreenState();
+}
+
+class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
+  @override
+  Future<Map<String, dynamic>> fetch() async => Map<String, dynamic>.from((await apiOf(context).get('admin/products/${widget.productId}'))['product'] as Map);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    final ar = context.l.isAr;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(context.tr('product_details')),
+        actions: [
+          if (data != null && s.can('products_edit'))
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () async {
+                final r = await push<Map<String, dynamic>>(context, ProductEditScreen(product: data));
+                if (r != null) setState(() => data = r);
+              },
+            ),
+          if (data != null)
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                final api = apiOf(context);
+                switch (v) {
+                  case 'open':
+                    launchUrl(Uri.parse('${api.baseUrl}/p/${Uri.encodeComponent(data!['slug'].toString())}'), mode: LaunchMode.externalApplication);
+                  case 'dup':
+                    final r = await run(api.post('admin/products/${widget.productId}/duplicate'));
+                    if (r?['product'] is Map && context.mounted) {
+                      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ProductDetailScreen(productId: (r!['product']['id'] as num).toInt())));
+                    }
+                  case 'delete':
+                    if (await confirm(context, context.tr('delete_product_q'), ok: context.tr('delete'), danger: true)) {
+                      final r = await run(api.delete('admin/products/${widget.productId}'));
+                      if (r != null && context.mounted) Navigator.pop(context);
+                    }
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'open',
+                  child: ListTile(leading: const Icon(Icons.open_in_new), title: Text(context.tr('open_in_store'))),
+                ),
+                if (s.can('products_edit'))
+                  PopupMenuItem(
+                    value: 'dup',
+                    child: ListTile(leading: const Icon(Icons.copy_all_outlined), title: Text(context.tr('duplicate'))),
+                  ),
+                if (s.can('products_edit'))
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      leading: const Icon(Icons.delete_outline, color: Colors.red),
+                      title: Text(context.tr('delete')),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      body: body((p) {
+        final images = ((p['images'] ?? []) as List).cast<Map>();
+        final stock = (p['stock_qty'] as num?)?.toInt() ?? 0;
+        final low = (p['low_stock_threshold'] as num?)?.toInt() ?? 0;
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            if (images.isNotEmpty)
+              SizedBox(
+                height: 220,
+                child: PageView(
+                  children: [for (final i in images) Padding(padding: const EdgeInsets.all(12), child: NetImage(i['url']?.toString(), size: 400, radius: 18))],
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(p['name_ar'].toString(), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                  if ((p['name_en'] ?? '').toString().isNotEmpty) Text(p['name_en'].toString(), style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text(
+                        Fmt.money((p['sale_price'] ?? p['price']) as num?, ar: ar),
+                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                      ),
+                      if (p['sale_price'] != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          Fmt.money(p['price'] as num?, ar: ar),
+                          style: TextStyle(decoration: TextDecoration.lineThrough, color: Theme.of(context).colorScheme.outline),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SectionCard(
+              title: context.tr('stock'),
+              icon: Icons.inventory_rounded,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$stock',
+                          key: const Key('stock_value'),
+                          style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Fmt.statusColor(stock == 0 ? 'cancelled' : (stock <= low ? 'pending' : 'completed'))),
+                        ),
+                        Text('${context.tr('low_threshold')}: $low', style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+                      ],
+                    ),
+                  ),
+                  if (s.can('stock_edit'))
+                    FilledButton.icon(
+                      key: const Key('open_stock'),
+                      onPressed: () async {
+                        final r = await showStockSheet(context, widget.productId, stock, low);
+                        if (r != null) reload();
+                      },
+                      icon: const Icon(Icons.add_box_outlined),
+                      label: Text(context.tr('update_stock')),
+                    ),
+                ],
+              ),
+            ),
+            SectionCard(
+              child: Column(
+                children: [
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(context.tr('show_in_store')),
+                    value: p['is_visible'] == true,
+                    onChanged: !s.can('products_edit')
+                        ? null
+                        : (v) async {
+                            final r = await run(apiOf(context).patch('admin/products/${widget.productId}/visible', {'is_visible': v}));
+                            if (r != null) setState(() => data!['is_visible'] = v);
+                          },
+                  ),
+                  KV(context.tr('sku'), (p['sku'] ?? '—').toString()),
+                  KV(context.tr('weight'), (p['weight_kg'] ?? '—').toString()),
+                  KV(context.tr('featured'), p['is_featured'] == true ? '✓' : '—'),
+                  KV(ar ? 'آخر تحديث' : 'Updated', Fmt.date(p['updated_at'], ar: ar)),
+                ],
+              ),
+            ),
+            if ((p['short_description'] ?? '').toString().isNotEmpty) SectionCard(title: context.tr('short_desc'), child: Text(p['short_description'].toString())),
+            if (((p['highlights'] ?? []) as List).isNotEmpty)
+              SectionCard(
+                title: ar ? 'المميزات' : 'Highlights',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [for (final h in (p['highlights'] as List)) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Text('• $h'))],
+                ),
+              ),
+            if (((p['specs'] ?? []) as List).isNotEmpty)
+              SectionCard(
+                title: ar ? 'المواصفات' : 'Specs',
+                child: Column(children: [for (final sp in (p['specs'] as List).cast<Map>()) KV(sp['k'].toString(), sp['v'].toString())]),
+              ),
+          ],
+        );
+      }),
+    );
+  }
+}
+
+/// إضافة وتعديل المنتج: يرسل كل بيانات المنتج كما يطلبها الخادم (الحقول غير المعروضة تبقى كما هي)
+class ProductEditScreen extends StatefulWidget {
+  const ProductEditScreen({super.key, this.product});
+
+  final Map<String, dynamic>? product;
+
+  @override
+  State<ProductEditScreen> createState() => _ProductEditScreenState();
+}
+
+class _ProductEditScreenState extends State<ProductEditScreen> {
+  final _form = GlobalKey<FormState>();
+  late final Map<String, dynamic> p = Map<String, dynamic>.from(widget.product ?? {'is_visible': true, 'is_featured': false, 'stock_qty': 0, 'low_stock_threshold': 5});
+  final f = <String, TextEditingController>{};
+  List<Map<String, dynamic>> categories = [];
+  List<Map<String, dynamic>> brands = [];
+  String? error;
+
+  TextEditingController c(String k) => f.putIfAbsent(k, () => TextEditingController(text: p[k] == null ? '' : '${p[k]}'));
+
+  @override
+  void initState() {
+    super.initState();
+    for (final k in ['name_ar', 'name_en', 'price', 'sale_price', 'sku', 'stock_qty', 'low_stock_threshold', 'weight_kg', 'short_description', 'meta_title', 'meta_description']) {
+      c(k);
+    }
+    _loadLists();
+  }
+
+  Future<void> _loadLists() async {
+    try {
+      final api = apiOf(context);
+      final r = await Future.wait([api.get('admin/categories'), api.get('admin/brands')]);
+      if (!mounted) return;
+      setState(() {
+        categories = ((r[0]['categories'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        brands = ((r[1]['brands'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      });
+    } on ApiException {
+      //
+    }
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    final body = Map<String, dynamic>.from(p)..remove('updated_at');
+    for (final e in f.entries) {
+      body[e.key] = e.value.text.trim();
+    }
+    body['images'] = ((p['images'] ?? []) as List).map((i) => {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt']}).toList();
+    try {
+      final api = apiOf(context);
+      final r = widget.product == null ? await api.post('admin/products', body) : await api.post('admin/products/${p['id']}', body);
+      toast(r['message']?.toString() ?? '');
+      if (mounted) Navigator.pop(context, Map<String, dynamic>.from(r['product'] as Map));
+    } on ApiException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = context.l.isAr;
+    Widget field(String k, String label, {bool req = false, TextInputType? kb, int lines = 1, TextDirection? dir}) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: f[k],
+        keyboardType: kb,
+        maxLines: lines,
+        textDirection: dir,
+        decoration: InputDecoration(labelText: label + (req ? ' *' : '')),
+        validator: req ? (v) => (v ?? '').trim().isEmpty ? label : null : null,
+      ),
+    );
+    final selectedCats = ((p['category_ids'] ?? []) as List).map((e) => (e as num).toInt()).toSet();
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.product == null ? (ar ? 'منتج جديد' : 'New product') : context.tr('edit'))),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: BusyButton(label: context.tr('save'), icon: Icons.check_rounded, onPressed: _save),
+        ),
+      ),
+      body: Form(
+        key: _form,
+        child: ListView(
+          padding: const EdgeInsets.only(top: 8, bottom: 24),
+          children: [
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+                ),
+              ),
+            SectionCard(
+              title: context.tr('product_details'),
+              child: Column(
+                children: [
+                  field('name_ar', context.tr('name_ar'), req: true),
+                  field('name_en', context.tr('name_en'), dir: TextDirection.ltr),
+                  field('short_description', context.tr('short_desc'), lines: 3),
+                ],
+              ),
+            ),
+            SectionCard(
+              title: context.tr('price'),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: field('price', context.tr('price'), req: true, kb: const TextInputType.numberWithOptions(decimal: true))),
+                      const SizedBox(width: 10),
+                      Expanded(child: field('sale_price', context.tr('sale_price'), kb: const TextInputType.numberWithOptions(decimal: true))),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),
+                      const SizedBox(width: 10),
+                      Expanded(child: field('low_stock_threshold', context.tr('low_threshold'), kb: TextInputType.number)),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(child: field('sku', context.tr('sku'), dir: TextDirection.ltr)),
+                      const SizedBox(width: 10),
+                      Expanded(child: field('weight_kg', context.tr('weight'), kb: const TextInputType.numberWithOptions(decimal: true))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SectionCard(
+              title: ar ? 'التصنيف' : 'Organization',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<int?>(
+                    initialValue: brands.any((b) => b['id'] == p['brand_id']) ? p['brand_id'] as int? : null,
+                    decoration: InputDecoration(labelText: ar ? 'العلامة التجارية' : 'Brand'),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('—')),
+                      for (final b in brands) DropdownMenuItem<int?>(value: b['id'] as int, child: Text((ar ? b['name_ar'] ?? b['name'] : b['name']).toString())),
+                    ],
+                    onChanged: (v) => setState(() => p['brand_id'] = v),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(ar ? 'الأقسام' : 'Categories', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final cat in categories)
+                        FilterChip(
+                          label: Text((ar ? cat['name_ar'] : (cat['name_en'] ?? cat['name_ar'])).toString()),
+                          selected: selectedCats.contains(cat['id']),
+                          onSelected: (v) => setState(() {
+                            final s = selectedCats.toSet();
+                            v ? s.add(cat['id'] as int) : s.remove(cat['id']);
+                            p['category_ids'] = s.toList();
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SectionCard(
+              child: Column(
+                children: [
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(context.tr('show_in_store')),
+                    value: p['is_visible'] != false,
+                    onChanged: (v) => setState(() => p['is_visible'] = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(context.tr('featured')),
+                    value: p['is_featured'] == true,
+                    onChanged: (v) => setState(() => p['is_featured'] = v),
+                  ),
+                ],
+              ),
+            ),
+            SectionCard(
+              title: 'SEO',
+              child: Column(children: [field('meta_title', ar ? 'عنوان SEO' : 'Meta title'), field('meta_description', ar ? 'وصف SEO' : 'Meta description', lines: 2)]),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

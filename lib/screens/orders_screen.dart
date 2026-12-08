@@ -1,0 +1,529 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/format.dart';
+import '../core/l10n.dart';
+import '../core/nav.dart';
+import '../core/session.dart';
+import '../widgets/common.dart';
+import 'customers_screen.dart';
+import 'home_shell.dart';
+import 'order_edit_screen.dart';
+
+class OrdersScreen extends StatefulWidget {
+  const OrdersScreen({super.key});
+
+  @override
+  State<OrdersScreen> createState() => _OrdersScreenState();
+}
+
+class _OrdersScreenState extends State<OrdersScreen> {
+  String status = '';
+  String q = '';
+  late final PagedController ctl;
+  int _seen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ctl = PagedController((page) => apiOf(context).get('admin/orders', {'page': page, 'status': status, 'q': q}), key: 'orders');
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final v = context.watch<SyncState>().version;
+    if (v != _seen) {
+      _seen = v;
+      if (ctl.page > 0) ctl.refresh();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('orders'))),
+      floatingActionButton: s.can('orders_edit')
+          ? FloatingActionButton(
+              heroTag: 'new-order',
+              onPressed: () async {
+                final id = await push<int>(context, const OrderEditScreen());
+                ctl.refresh();
+                if (id != null && context.mounted) push(context, OrderDetailScreen(orderId: id));
+              },
+              child: const Icon(Icons.add_rounded),
+            )
+          : null,
+      body: Column(
+        children: [
+          SearchField(
+            hint: context.tr('search_orders'),
+            onChanged: (v) {
+              q = v;
+              ctl.refresh();
+            },
+          ),
+          ListenableBuilder(
+            listenable: ctl,
+            builder: (context, _) {
+              final counts = Map<String, dynamic>.from((ctl.meta['counts'] ?? {}) as Map);
+              return FilterChips(
+                value: status,
+                options: [('', context.tr('all'), (counts['all'] as num?)?.toInt()), for (final st in Fmt.statuses) (st, context.l.status(st), (counts[st] as num?)?.toInt())],
+                onChanged: (v) {
+                  setState(() => status = v);
+                  ctl.refresh();
+                },
+              );
+            },
+          ),
+          Expanded(
+            child: PagedList(
+              controller: ctl,
+              emptyIcon: Icons.receipt_long_outlined,
+              itemBuilder: (context, o) => OrderTile(order: o, onChanged: ctl.refresh),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class OrderTile extends StatelessWidget {
+  const OrderTile({super.key, required this.order, this.onChanged});
+
+  final Map<String, dynamic> order;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final ar = context.l.isAr;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () async {
+          await push(context, OrderDetailScreen(orderId: (o['id'] as num).toInt()));
+          onChanged?.call();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              NetImage(o['image']?.toString(), size: 56),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text('#${o['number']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                        const SizedBox(width: 8),
+                        StatusChip(o['status'].toString(), dense: true),
+                        const Spacer(),
+                        Text(
+                          Fmt.ago(o['created_at'], ar: ar),
+                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text('${Fmt.countryFlag(o['country']?.toString())} ${o['customer'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${o['first'] ?? ''}${(o['more'] ?? 0) > 0 ? ' +${o['more']}' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.outline),
+                          ),
+                        ),
+                        Text(
+                          Fmt.money(o['total'] as num?, ar: ar),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class OrderDetailScreen extends StatefulWidget {
+  const OrderDetailScreen({super.key, required this.orderId});
+
+  final int orderId;
+
+  @override
+  State<OrderDetailScreen> createState() => _OrderDetailScreenState();
+}
+
+class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
+  @override
+  Future<Map<String, dynamic>> fetch() async => Map<String, dynamic>.from((await apiOf(context).get('admin/orders/${widget.orderId}'))['order'] as Map);
+
+  void _apply(Map<String, dynamic>? r) {
+    if (r?['order'] is Map) setState(() => data = Map<String, dynamic>.from(r!['order'] as Map));
+    context.read<SyncState>().sync();
+  }
+
+  Future<void> _changeStatus() async {
+    final r = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => StatusSheet(current: data!['status'].toString(), orderId: widget.orderId),
+    );
+    if (r != null) _apply(r);
+  }
+
+  Future<void> _open(String url) async {
+    final u = Uri.tryParse(url);
+    if (u != null) await launchUrl(u, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    final ar = context.l.isAr;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(data == null ? context.tr('order') : '#${data!['number']}'),
+        actions: [
+          if (data != null)
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                switch (v) {
+                  case 'invoice':
+                    _open(data!['view_url'].toString());
+                  case 'email':
+                    _apply(await run(apiOf(context).post('admin/orders/${widget.orderId}/email', {'kind': 'placed'})));
+                  case 'edit':
+                    final id = await push<int>(context, OrderEditScreen(order: data));
+                    if (id != null) reload();
+                  case 'delete':
+                    if (await confirm(context, context.tr('delete_order_q'), ok: context.tr('delete'), danger: true) && context.mounted) {
+                      final r = await run(apiOf(context).delete('admin/orders/${widget.orderId}', {'restock': true}));
+                      if (r != null && context.mounted) {
+                        context.read<SyncState>().bump();
+                        Navigator.pop(context);
+                      }
+                    }
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'invoice',
+                  child: ListTile(leading: const Icon(Icons.receipt_outlined), title: Text(context.tr('open_invoice'))),
+                ),
+                PopupMenuItem(
+                  value: 'email',
+                  child: ListTile(leading: const Icon(Icons.forward_to_inbox_outlined), title: Text(context.tr('resend_email'))),
+                ),
+                if (s.can('orders_edit'))
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(leading: const Icon(Icons.edit_outlined), title: Text(context.tr('edit'))),
+                  ),
+                if (s.can('orders_delete'))
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      leading: const Icon(Icons.delete_outline, color: Colors.red),
+                      title: Text(context.tr('delete')),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      bottomNavigationBar: data == null || !s.can('orders_status')
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: FilledButton.icon(key: const Key('change_status'), onPressed: _changeStatus, icon: const Icon(Icons.sync_alt_rounded), label: Text(context.tr('change_status'))),
+              ),
+            ),
+      body: body((o) {
+        final c = Map<String, dynamic>.from((o['customer'] ?? {}) as Map);
+        final addr = Map<String, dynamic>.from((o['address'] ?? {}) as Map);
+        final phone = (c['phone'] ?? '').toString();
+        final items = ((o['edit_items'] ?? o['items'] ?? []) as List).cast<Map>();
+        final addrText = [
+          addr['country_name'],
+          addr['governorate'],
+          addr['city'],
+          addr['area'],
+          if (addr['block'] != null) '${ar ? 'قطعة' : 'Block'} ${addr['block']}',
+          if (addr['street'] != null) '${ar ? 'شارع' : 'St.'} ${addr['street']}',
+          if (addr['avenue'] != null) '${ar ? 'جادة' : 'Ave'} ${addr['avenue']}',
+          if (addr['building'] != null) '${ar ? 'منزل' : 'Bldg'} ${addr['building']}',
+        ].where((e) => e != null && e.toString().isNotEmpty).join('، ');
+        return ListView(
+          padding: const EdgeInsets.only(top: 6, bottom: 24),
+          children: [
+            Card(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Icon(Fmt.statusIcon(o['status'].toString()), color: Fmt.statusColor(o['status'].toString()), size: 36),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          StatusChip(o['status'].toString()),
+                          const SizedBox(height: 6),
+                          Text(
+                            Fmt.date(o['created_at'], ar: ar),
+                            style: TextStyle(color: Theme.of(context).colorScheme.outline),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      Fmt.money(o['total'] as num?, ar: ar),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SectionCard(
+              title: context.tr('customer'),
+              icon: Icons.person_outline_rounded,
+              trailing: o['account'] is Map
+                  ? TextButton(
+                      onPressed: () => push(context, CustomerDetailScreen(customerId: (o['account']['id'] as num).toInt())),
+                      child: Text(context.tr('view_all')),
+                    )
+                  : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  KV(context.tr('customer'), c['name']?.toString() ?? '—'),
+                  KV(ar ? 'الجوال' : 'Phone', phone.isEmpty ? '—' : phone),
+                  if ((c['email'] ?? '').toString().isNotEmpty) KV(context.tr('email'), c['email'].toString()),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (phone.isNotEmpty) ActionChip(avatar: const Icon(Icons.call_rounded, size: 18), label: Text(context.tr('call')), onPressed: () => _open('tel:$phone')),
+                      if (phone.isNotEmpty)
+                        ActionChip(
+                          avatar: const Icon(Icons.chat_rounded, size: 18),
+                          label: Text(context.tr('whatsapp')),
+                          onPressed: () => _open('https://wa.me/${phone.replaceAll(RegExp(r'\D'), '')}'),
+                        ),
+                      if ((c['email'] ?? '').toString().isNotEmpty)
+                        ActionChip(avatar: const Icon(Icons.email_outlined, size: 18), label: Text(context.tr('email')), onPressed: () => _open('mailto:${c['email']}')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SectionCard(
+              title: context.tr('address'),
+              icon: Icons.location_on_outlined,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SelectableText(addrText.isEmpty ? '—' : addrText),
+                  if (o['delivery'] is Map) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(Icons.local_shipping_outlined, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(child: Text([o['delivery']['label'], o['delivery']['eta']].where((e) => e != null && e.toString().isNotEmpty).join(' · '))),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            SectionCard(
+              title: '${context.tr('items')} (${items.length})',
+              icon: Icons.shopping_bag_outlined,
+              child: Column(
+                children: [
+                  for (final i in items)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          NetImage(i['image']?.toString(), size: 48),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  i['name'].toString(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  [
+                                    if ((i['variant'] ?? '').toString().isNotEmpty) i['variant'],
+                                    if ((i['sku'] ?? '').toString().isNotEmpty) i['sku'],
+                                    '${Fmt.money(i['price'] as num?, ar: ar)} × ${i['qty']}',
+                                  ].join(' · '),
+                                  style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                                ),
+                                if (i['stock'] != null)
+                                  Text('${context.tr('stock')}: ${i['stock']}', style: TextStyle(fontSize: 11.5, color: Fmt.statusColor((i['stock'] as num) > 0 ? 'completed' : 'cancelled'))),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            Fmt.money(i['total'] as num?, ar: ar),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const Divider(),
+                  KV(context.tr('subtotal'), Fmt.money(o['subtotal'] as num?, ar: ar)),
+                  if (((o['discount'] as num?) ?? 0) > 0) KV(context.tr('discount'), '- ${Fmt.money(o['discount'] as num?, ar: ar)}'),
+                  KV(context.tr('shipping_fee'), Fmt.money(o['shipping_fee'] as num?, ar: ar)),
+                  KV(context.tr('total'), Fmt.money(o['total'] as num?, ar: ar), bold: true),
+                  KV(
+                    context.tr('payment'),
+                    '${o['payment_label'] ?? o['payment_method']} · ${o['payment_status_ar'] ?? context.l.status(o['payment_status'].toString())}',
+                    valueColor: Fmt.statusColor(o['payment_status'].toString()),
+                  ),
+                ],
+              ),
+            ),
+            if ((o['notes'] ?? '').toString().isNotEmpty) SectionCard(title: context.tr('customer_notes'), icon: Icons.sticky_note_2_outlined, child: SelectableText(o['notes'].toString())),
+            if ((o['admin_notes'] ?? '').toString().isNotEmpty)
+              SectionCard(title: context.tr('admin_notes'), icon: Icons.admin_panel_settings_outlined, child: SelectableText(o['admin_notes'].toString())),
+            SectionCard(
+              title: context.tr('timeline'),
+              icon: Icons.history_rounded,
+              child: Column(
+                children: [
+                  for (final h in ((o['timeline'] ?? []) as List).cast<Map>().reversed)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(Fmt.statusIcon(h['to'].toString()), color: Fmt.statusColor(h['to'].toString())),
+                      title: Text(context.l.status(h['to'].toString()), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text([Fmt.date(h['at'], ar: ar), if (h['admin'] != null) h['admin'], if ((h['note'] ?? '').toString().isNotEmpty) '«${h['note']}»'].join(' · ')),
+                    ),
+                ],
+              ),
+            ),
+            if (((o['emails'] ?? []) as List).isNotEmpty)
+              SectionCard(
+                title: ar ? 'الرسائل المرسلة للعميل' : 'Messages sent',
+                icon: Icons.mark_email_read_outlined,
+                child: Column(
+                  children: [
+                    for (final e in ((o['emails'] ?? []) as List).cast<Map>().take(10))
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        leading: Icon(e['ok'] == false ? Icons.error_outline : Icons.check_circle_outline, color: e['ok'] == false ? Colors.red : Colors.green),
+                        title: Text('${e['channel']} · ${e['kind'] ?? ''}'),
+                        subtitle: Text([Fmt.date(e['at'], ar: ar), if (e['error'] != null) e['error']].join(' · ')),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      }),
+    );
+  }
+}
+
+class StatusSheet extends StatefulWidget {
+  const StatusSheet({super.key, required this.current, required this.orderId});
+
+  final String current;
+  final int orderId;
+
+  @override
+  State<StatusSheet> createState() => _StatusSheetState();
+}
+
+class _StatusSheetState extends State<StatusSheet> {
+  late String status;
+  final note = TextEditingController();
+  bool notify = true;
+
+  @override
+  void initState() {
+    super.initState();
+    status = widget.current;
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+    child: SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(context.tr('new_status'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final st in Fmt.statuses)
+                ChoiceChip(
+                  key: Key('status_$st'),
+                  avatar: Icon(Fmt.statusIcon(st), size: 18, color: Fmt.statusColor(st)),
+                  label: Text(context.l.status(st)),
+                  selected: status == st,
+                  onSelected: (_) => setState(() => status = st),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: note,
+            maxLines: 3,
+            maxLength: 1000,
+            decoration: InputDecoration(labelText: context.tr('note_customer')),
+          ),
+          SwitchListTile.adaptive(contentPadding: EdgeInsets.zero, value: notify, onChanged: (v) => setState(() => notify = v), title: Text(context.tr('notify_customer'))),
+          const SizedBox(height: 8),
+          BusyButton(
+            key: const Key('save_status'),
+            label: context.tr('save'),
+            icon: Icons.check_rounded,
+            onPressed: status == widget.current
+                ? null
+                : () async {
+                    final r = await run(apiOf(context).post('admin/orders/${widget.orderId}/status', {'status': status, 'note': note.text.trim(), 'notify': notify}));
+                    if (r != null && context.mounted) Navigator.pop(context, r);
+                  },
+          ),
+        ],
+      ),
+    ),
+  );
+}
