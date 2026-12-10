@@ -5,9 +5,17 @@ import '../core/l10n.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
 import '../core/sync.dart';
+import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'catalog/brands_screen.dart';
+import 'catalog/categories_screen.dart';
+import 'catalog/pages_screen.dart';
+import 'marketing/bio_screen.dart';
+import 'marketing/coupons_screen.dart';
+import 'marketing/seo_screen.dart';
 import 'reviews_screen.dart';
 import 'settings/activity_screen.dart';
+import 'settings/appearance_screen.dart';
 import 'settings/backups_screen.dart';
 import 'settings/customer_push_screen.dart';
 import 'settings/mail_screen.dart';
@@ -27,66 +35,106 @@ class MoreScreen extends StatelessWidget {
     final s = context.watch<Session>();
     final sync = context.watch<SyncState>();
     final l = context.l;
+    final cs = Theme.of(context).colorScheme;
+    var order = 0;
     Widget tile(IconData icon, String key, Widget page, {bool show = true, int badge = 0, Color? color}) => !show
         ? const SizedBox.shrink()
         : ListTile(
-            leading: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: (color ?? Theme.of(context).colorScheme.primary).withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, color: color ?? Theme.of(context).colorScheme.primary, size: 20),
-            ),
+            leading: IconBox(icon, color: color ?? (Theme.of(context).brightness == Brightness.dark ? Brand.gold : Brand.navy2), size: 36),
             title: Text(l.t(key)),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (badge > 0) Badge(label: Text('$badge')),
-                const Icon(Icons.chevron_right_rounded),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, color: cs.outline),
               ],
             ),
             onTap: () => push(context, page),
           );
-    Widget group(String title, List<Widget> children) => Card(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-              child: Text(
-                title,
-                style: TextStyle(color: Theme.of(context).colorScheme.outline, fontWeight: FontWeight.w600, fontSize: 12.5),
-              ),
+    Widget group(String title, List<Widget> children) => FadeSlideIn(
+      index: order++,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 6, 28, 8),
+            child: Text(
+              title,
+              style: TextStyle(color: cs.outline, fontWeight: FontWeight.w700, fontSize: 12.5, letterSpacing: .2),
             ),
-            ...children,
-          ],
-        ),
+          ),
+          Card(
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(children: children),
+            ),
+          ),
+        ],
       ),
     );
     final role = s.role;
+    final name = (s.admin?['name'] ?? '').toString();
     return Scaffold(
       appBar: AppBar(title: Text(l.t('more'))),
       body: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 30),
         children: [
-          Card(
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: ListTile(
-              contentPadding: const EdgeInsets.all(14),
-              leading: CircleAvatar(radius: 26, child: Text((s.admin?['name'] ?? '?').toString().characters.first, style: const TextStyle(fontSize: 22))),
-              title: Text((s.admin?['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text('${l.t('role_$role')} · ${s.storeUrl.replaceFirst('https://', '')}'),
+          FadeSlideIn(
+            index: order++,
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(gradient: Brand.header, borderRadius: BorderRadius.circular(22)),
+              child: Row(
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(gradient: Brand.accent, borderRadius: BorderRadius.circular(18)),
+                    child: Text(
+                      name.isEmpty ? '?' : name.characters.first,
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Brand.navy),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        Text('${l.t('role_$role')} · ${s.storeUrl.replaceFirst('https://', '')}', style: const TextStyle(color: Brand.gold, fontSize: 12.5)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           group(l.t('management'), [
-            tile(Icons.star_rounded, 'reviews', const ReviewsScreen(), badge: sync.pendingReviews, color: const Color(0xFFF59E0B)),
-            tile(Icons.campaign_rounded, 'customer_push', const CustomerPushScreen(), show: s.can('app_push_send'), color: const Color(0xFF7C3AED)),
+            tile(Icons.star_rounded, 'reviews', const ReviewsScreen(), badge: sync.pendingReviews, color: Brand.orange),
             tile(Icons.insights_rounded, 'activity', const ActivityScreen(), show: s.can('activity_view'), color: const Color(0xFF0891B2)),
           ]),
+          group(l.t('marketing'), [
+            tile(Icons.local_offer_rounded, 'coupons', const CouponsScreen(), color: const Color(0xFFE11D48)),
+            tile(Icons.campaign_rounded, 'customer_push', const CustomerPushScreen(), show: s.can('app_push_send'), color: const Color(0xFF7C3AED)),
+            tile(Icons.link_rounded, 'bio_page', const BioScreen(), color: const Color(0xFFDB2777)),
+            tile(Icons.travel_explore_rounded, 'seo', const SeoScreen(), color: Brand.blue),
+          ]),
+          group(l.t('catalog'), [
+            tile(Icons.category_rounded, 'categories', const CategoriesScreen(), color: Brand.green),
+            tile(Icons.workspace_premium_rounded, 'brands', const BrandsScreen(), color: Brand.amber),
+            tile(Icons.web_rounded, 'pages_footer', const PagesScreen(), color: Brand.slate),
+          ]),
           group(l.t('settings'), [
-            tile(Icons.power_settings_new_rounded, 'store_status', const StoreStatusScreen(), color: const Color(0xFFDC2626)),
+            tile(Icons.power_settings_new_rounded, 'store_status', const StoreStatusScreen(), color: Brand.red),
             tile(Icons.storefront_rounded, 'store_settings', const StoreSettingsScreen()),
             tile(Icons.local_shipping_rounded, 'shipping', const ShippingScreen()),
             tile(Icons.credit_card_rounded, 'payments', const PaymentsScreen()),
@@ -95,12 +143,14 @@ class MoreScreen extends StatelessWidget {
             tile(Icons.shield_rounded, 'security', const SecurityScreen()),
           ]),
           group(l.t('system'), [
+            tile(Icons.palette_rounded, 'appearance', const AppearanceScreen(), color: Brand.orange),
             tile(Icons.backup_rounded, 'backups', const BackupsScreen(), show: s.can('backups')),
             tile(Icons.system_update_alt_rounded, 'system', const SystemScreen(), show: s.can('system_migrate')),
             ListTile(
-              leading: const Icon(Icons.language_rounded),
+              leading: const IconBox(Icons.language_rounded, color: Brand.link, size: 36),
               title: Text(l.t('language')),
               trailing: SegmentedButton<String>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(value: 'ar', label: Text('عربي')),
                   ButtonSegment(value: 'en', label: Text('EN')),
@@ -110,15 +160,15 @@ class MoreScreen extends StatelessWidget {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.logout_rounded, color: Colors.red),
-              title: Text(l.t('sign_out'), style: const TextStyle(color: Colors.red)),
+              leading: const IconBox(Icons.logout_rounded, color: Brand.red, size: 36),
+              title: Text(l.t('sign_out'), style: const TextStyle(color: Brand.red)),
               onTap: () async {
                 if (await confirm(context, l.t('sign_out_q'), danger: true)) s.logout();
               },
             ),
           ]),
           Center(
-            child: Text('ControlAppAdmin v${Session.appVersion}', style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12)),
+            child: Text('Topad Admin v${Session.appVersion}', style: TextStyle(color: cs.outline, fontSize: 12)),
           ),
         ],
       ),
