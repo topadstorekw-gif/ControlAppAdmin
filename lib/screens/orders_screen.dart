@@ -1,7 +1,13 @@
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/api_client.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/nav.dart';
@@ -190,6 +196,43 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
     if (r != null) _apply(r);
   }
 
+  bool _pdfBusy = false;
+
+  /// الفاتورة PDF بالتوكن: طباعة (AirPrint) أو مشاركة (واتساب، بريد، الملفات)
+  Future<void> _invoice({required bool print}) async {
+    if (_pdfBusy) return;
+    setState(() => _pdfBusy = true);
+    final ar = context.l.isAr;
+    final number = data?['number']?.toString() ?? '${widget.orderId}';
+    final failed = context.tr('invoice_failed');
+    try {
+      final bytes = await apiOf(context).getBytes('admin/orders/${widget.orderId}/invoice.pdf');
+      final name = 'invoice-$number.pdf';
+      if (print) {
+        await Printing.layoutPdf(name: name, onLayout: (_) async => bytes);
+      } else {
+        final dir = await getTemporaryDirectory();
+        final file = File('${dir.path}/$name');
+        await file.writeAsBytes(bytes, flush: true);
+        if (!mounted) return;
+        final box = context.findRenderObject() as RenderBox?;
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(file.path, mimeType: 'application/pdf', name: name)],
+            subject: ar ? 'فاتورة الطلب #$number' : 'Invoice #$number',
+            sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      toast('$failed\n${e.message}', error: true);
+    } catch (e) {
+      toast('$failed\n$e', error: true);
+    } finally {
+      if (mounted) setState(() => _pdfBusy = false);
+    }
+  }
+
   Future<void> _open(String url) async {
     final u = Uri.tryParse(url);
     if (u != null) await launchUrl(u, mode: LaunchMode.externalApplication);
@@ -209,6 +252,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                 switch (v) {
                   case 'invoice':
                     _open(data!['view_url'].toString());
+                  case 'print':
+                    _invoice(print: true);
+                  case 'share':
+                    _invoice(print: false);
                   case 'email':
                     _apply(await run(apiOf(context).post('admin/orders/${widget.orderId}/email', {'kind': 'placed'})));
                   case 'edit':
@@ -225,6 +272,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                 }
               },
               itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'print',
+                  child: ListTile(leading: const Icon(Icons.print_rounded), title: Text(context.tr('print_invoice'))),
+                ),
+                PopupMenuItem(
+                  value: 'share',
+                  child: ListTile(leading: const Icon(Icons.ios_share_rounded), title: Text(context.tr('share_invoice'))),
+                ),
                 PopupMenuItem(
                   value: 'invoice',
                   child: ListTile(leading: const Icon(Icons.receipt_outlined), title: Text(context.tr('open_invoice'))),
@@ -276,6 +331,47 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
         return ListView(
           padding: const EdgeInsets.only(top: 6, bottom: 24),
           children: [
+            if (_pdfBusy) const LinearProgressIndicator(minHeight: 2),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('print_invoice'),
+                      onPressed: _pdfBusy ? null : () => _invoice(print: true),
+                      icon: const Icon(Icons.print_rounded),
+                      label: Text(context.tr('print_invoice'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('share_invoice'),
+                      onPressed: _pdfBusy ? null : () => _invoice(print: false),
+                      icon: const Icon(Icons.ios_share_rounded),
+                      label: Text(ar ? 'مشاركة PDF' : 'Share PDF', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            for (final w in ((o['invoice_warnings'] ?? []) as List))
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFFFFF1DB), borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, color: Color(0xFFB25E00), size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(w.toString(), style: const TextStyle(color: Color(0xFF7A4100), fontSize: 12.5)),
+                    ),
+                  ],
+                ),
+              ),
             Card(
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
               child: Padding(
@@ -444,7 +540,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                         contentPadding: EdgeInsets.zero,
                         dense: true,
                         leading: Icon(e['ok'] == false ? Icons.error_outline : Icons.check_circle_outline, color: e['ok'] == false ? Colors.red : Colors.green),
-                        title: Text('${e['channel']} · ${e['kind'] ?? ''}'),
+                        title: Text('${_channel(e['channel']?.toString(), ar)} · ${_kind(e['kind']?.toString(), ar)}'),
                         subtitle: Text([Fmt.date(e['at'], ar: ar), if (e['error'] != null) e['error']].join(' · ')),
                       ),
                   ],
@@ -456,6 +552,21 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
     );
   }
 }
+
+String _channel(String? c, bool ar) => switch (c) {
+  'email' => ar ? 'بريد' : 'Email',
+  'whatsapp' => ar ? 'واتساب' : 'WhatsApp',
+  _ => c ?? '',
+};
+
+String _kind(String? k, bool ar) => switch (k) {
+  'placed' => ar ? 'تأكيد الطلب والفاتورة' : 'Order confirmation',
+  'status' => ar ? 'تحديث الحالة' : 'Status update',
+  'updated' => ar ? 'تعديل الطلب' : 'Order updated',
+  'admin_new' || 'merchant' => ar ? 'إشعار المتجر (طلب جديد)' : 'Store alert (new order)',
+  'invoice' => ar ? 'الفاتورة PDF' : 'Invoice PDF',
+  _ => k ?? '',
+};
 
 class StatusSheet extends StatefulWidget {
   const StatusSheet({super.key, required this.current, required this.orderId});

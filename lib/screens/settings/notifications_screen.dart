@@ -260,6 +260,7 @@ class _MerchantCardState extends State<_MerchantCard> {
           const Divider(),
           Text(ar ? 'للعميل (واتساب)' : 'Customer (WhatsApp)', style: const TextStyle(fontWeight: FontWeight.w700)),
           sw('customer_placed', ar ? 'تأكيد الطلب' : 'Order confirmation'),
+          if (n['customer_placed'] == true) sw('customer_invoice', ar ? 'إرسال الفاتورة PDF بعد تأكيد الطلب (Evolution / UltraMsg)' : 'Send invoice PDF after confirmation (Evolution / UltraMsg)'),
           sw('customer_status', ar ? 'تغيير حالة الطلب' : 'Order status updates'),
           if (can)
             BusyButton(

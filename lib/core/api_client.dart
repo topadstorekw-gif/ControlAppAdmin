@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -75,6 +76,37 @@ class ApiClient {
   };
 
   Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) => _send('GET', path, query: query);
+
+  /// تحميل ملف (مثل الفاتورة PDF) بنفس التوكن ورسائل الأخطاء العربية
+  Future<Uint8List> getBytes(String path, [Map<String, dynamic>? query]) async {
+    if (baseUrl.isEmpty) throw ApiException('اكتب رابط المتجر أولاً.');
+    if (!isSecure(baseUrl)) throw ApiException('يجب أن يبدأ رابط المتجر بـ https:// لحماية بياناتك.');
+    final req = http.Request('GET', uri(path, query))..headers.addAll({..._headers, 'Accept': 'application/pdf, application/json'});
+    http.Response res;
+    try {
+      res = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 60)));
+    } on TimeoutException {
+      throw ApiException('انتهت مهلة الاتصال. تأكد من الإنترنت وحاول مرة أخرى.');
+    } on SocketException {
+      throw ApiException('لا يوجد اتصال بالإنترنت أو تعذّر الوصول إلى المتجر.');
+    } on http.ClientException catch (e) {
+      throw ApiException('تعذّر الاتصال: ${e.message}');
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
+    if (res.statusCode == 401 && token != null) onUnauthorized?.call();
+    // الخطأ: JSON أو صفحة HTML عربية فيها السبب
+    var msg = _defaultMessage(res.statusCode);
+    final body = utf8.decode(res.bodyBytes, allowMalformed: true);
+    try {
+      final d = jsonDecode(body);
+      if (d is Map && d['error'] is Map && d['error']['message'] is String) msg = d['error']['message'] as String;
+    } catch (_) {
+      final text = body.replaceAll(RegExp(r'<(script|style)[^>]*>[\s\S]*?</\1>'), ' ').replaceAll(RegExp(r'<[^>]+>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (text.isNotEmpty && text.length < 600) msg = text;
+    }
+    throw ApiException(msg, status: res.statusCode);
+  }
+
   Future<Map<String, dynamic>> post(String path, [Object? body]) => _send('POST', path, body: body);
   Future<Map<String, dynamic>> put(String path, [Object? body]) => _send('PUT', path, body: body);
   Future<Map<String, dynamic>> patch(String path, [Object? body]) => _send('PATCH', path, body: body);
