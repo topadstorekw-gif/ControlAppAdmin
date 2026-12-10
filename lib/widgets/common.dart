@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
+import '../core/theme.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
 
@@ -55,15 +57,16 @@ class EmptyView extends StatelessWidget {
 }
 
 class StatusChip extends StatelessWidget {
-  const StatusChip(this.status, {super.key, this.label, this.dense = false});
+  const StatusChip(this.status, {super.key, this.label, this.dense = false, this.color});
 
   final String status;
   final String? label;
   final bool dense;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final c = Fmt.statusColor(status);
+    final c = color ?? Fmt.statusColor(status);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: dense ? 8 : 10, vertical: dense ? 2 : 4),
       decoration: BoxDecoration(color: c.withValues(alpha: .12), borderRadius: BorderRadius.circular(20)),
@@ -85,7 +88,9 @@ class SectionCard extends StatelessWidget {
   final IconData? icon;
 
   @override
-  Widget build(BuildContext context) => Card(
+  Widget build(BuildContext context) => FadeSlideIn(child: _card(context));
+
+  Widget _card(BuildContext context) => Card(
     margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
     child: Padding(
       padding: padding,
@@ -249,9 +254,15 @@ mixin Loader<T extends StatefulWidget> on State<T> {
   }
 
   Widget body(Widget Function(Map<String, dynamic> d) builder) {
-    if (loading && data == null) return const Center(child: CircularProgressIndicator.adaptive());
-    if (error != null && data == null) return ErrorView(message: error!, onRetry: reload);
-    return RefreshIndicator.adaptive(onRefresh: reload, child: builder(data!));
+    final Widget child;
+    if (loading && data == null) {
+      child = const Skeleton(key: ValueKey('loading'));
+    } else if (error != null && data == null) {
+      child = ErrorView(key: const ValueKey('error'), message: error!, onRetry: reload);
+    } else {
+      child = RefreshIndicator.adaptive(key: const ValueKey('data'), color: Brand.orange, onRefresh: reload, child: builder(data!));
+    }
+    return AnimatedSwitcher(duration: const Duration(milliseconds: 300), switchInCurve: Curves.easeOut, child: child);
   }
 }
 
@@ -322,9 +333,10 @@ class _PagedListState extends State<PagedList> {
     listenable: widget.controller,
     builder: (context, _) {
       final c = widget.controller;
-      if (c.items.isEmpty && c.loading) return const Center(child: CircularProgressIndicator.adaptive());
+      if (c.items.isEmpty && c.loading) return const Skeleton();
       if (c.items.isEmpty && c.error != null) return ErrorView(message: c.error!, onRetry: c.refresh);
       return RefreshIndicator.adaptive(
+        color: Brand.orange,
         onRefresh: c.refresh,
         child: NotificationListener<ScrollNotification>(
           onNotification: (n) {
@@ -353,7 +365,8 @@ class _PagedListState extends State<PagedList> {
                 if (c.error != null) return TextButton(onPressed: c.more, child: Text(c.error!));
                 return const SizedBox(height: 20);
               }
-              return widget.itemBuilder(context, c.items[i - 1]);
+              final item = c.items[i - 1];
+              return FadeSlideIn(key: ValueKey('pi-${item['id'] ?? i}'), index: i < 14 ? i - 1 : 0, offset: 12, child: widget.itemBuilder(context, item));
             },
           ),
         ),
@@ -489,5 +502,186 @@ Future<Map<String, dynamic>?> run(Future<Map<String, dynamic>> f, {bool toastOk 
   } on ApiException catch (e) {
     toast(e.message, error: true);
     return null;
+  }
+}
+
+// ───────────────────────── حركات ولمسات التصميم ─────────────────────────
+
+/// ظهور ناعم (تلاشي + انزلاق خفيف للأعلى) عند أول عرض، مع تأخير متدرّج حسب الترتيب
+class FadeSlideIn extends StatefulWidget {
+  const FadeSlideIn({super.key, required this.child, this.index = 0, this.offset = 18});
+
+  final Widget child;
+  final int index;
+  final double offset;
+
+  @override
+  State<FadeSlideIn> createState() => _FadeSlideInState();
+}
+
+class _FadeSlideInState extends State<FadeSlideIn> with SingleTickerProviderStateMixin {
+  // التأخير المتدرّج جزء من مدة الحركة نفسها (بدون مؤقتات)
+  late final int _delay = 45 * widget.index.clamp(0, 10);
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: 420 + _delay),
+  )..forward();
+  late final Animation<double> _a = CurvedAnimation(
+    parent: _c,
+    curve: Interval(_delay / (420 + _delay), 1, curve: Curves.easeOutCubic),
+  );
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) == true) return widget.child;
+    return AnimatedBuilder(
+      animation: _a,
+      child: widget.child,
+      builder: (_, child) => Opacity(
+        opacity: _a.value,
+        child: Transform.translate(offset: Offset(0, (1 - _a.value) * widget.offset), child: child),
+      ),
+    );
+  }
+}
+
+/// رقم يعدّ تصاعدياً عند تغيّر قيمته (المبيعات، الطلبات…)
+class CountUp extends StatelessWidget {
+  const CountUp({super.key, required this.value, required this.format, this.style, this.duration = const Duration(milliseconds: 900)});
+
+  final double value;
+  final String Function(double v) format;
+  final TextStyle? style;
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: value),
+    duration: duration,
+    curve: Curves.easeOutCubic,
+    builder: (_, v, _) => Text(format(v), style: style, maxLines: 1),
+  );
+}
+
+/// تصغير بسيط عند الضغط + اهتزاز خفيف (إحساس الآيفون)
+class Pressable extends StatefulWidget {
+  const Pressable({super.key, required this.child, this.onTap, this.scale = .965});
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final double scale;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+
+  void _set(bool v) {
+    if (widget.onTap != null && _down != v) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTapDown: (_) => _set(true),
+    onTapUp: (_) => _set(false),
+    onTapCancel: () => _set(false),
+    onTap: widget.onTap == null
+        ? null
+        : () {
+            HapticFeedback.selectionClick();
+            widget.onTap!();
+          },
+    child: AnimatedScale(scale: _down ? widget.scale : 1, duration: const Duration(milliseconds: 120), curve: Curves.easeOut, child: widget.child),
+  );
+}
+
+/// هيكل تحميل نابض بدل الدائرة الدوّارة
+class Skeleton extends StatefulWidget {
+  const Skeleton({super.key, this.cards = 5});
+
+  final int cards;
+
+  @override
+  State<Skeleton> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.surfaceContainerHighest;
+    Widget bar(double w, double h) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(color: base, borderRadius: BorderRadius.circular(8)),
+    );
+    return FadeTransition(
+      opacity: Tween(begin: .45, end: 1.0).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        children: [
+          for (var i = 0; i < widget.cards; i++)
+            Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(color: base, borderRadius: BorderRadius.circular(14)),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [bar(i.isEven ? 160 : 120, 12), const SizedBox(height: 10), bar(i.isEven ? 90 : 140, 10)]),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// أيقونة داخل مربع ملوّن ناعم (القوائم والإعدادات)
+class IconBox extends StatelessWidget {
+  const IconBox(this.icon, {super.key, this.color, this.size = 38});
+
+  final IconData icon;
+  final Color? color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? Theme.of(context).colorScheme.primary;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [c.withValues(alpha: .20), c.withValues(alpha: .10)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(size * .32),
+      ),
+      child: Icon(icon, color: c, size: size * .54),
+    );
   }
 }

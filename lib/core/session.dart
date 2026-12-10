@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api_client.dart';
 import 'storage.dart';
+import 'theme.dart';
 
 /// حالة التطبيق: المتجر، المدير المسجّل وصلاحياته، اللغة
 class Session extends ChangeNotifier {
@@ -21,6 +22,8 @@ class Session extends ChangeNotifier {
   Map<String, dynamic>? admin;
   Map<String, dynamic> permissions = {};
   Locale locale = const Locale('ar');
+  String font = AppFont.defaultId;
+  ThemeMode themeMode = ThemeMode.system;
   String storeUrl = defaultStore;
   String gate = '';
   String deviceId = '';
@@ -35,6 +38,12 @@ class Session extends ChangeNotifier {
     gate = await storage.read('gate') ?? '';
     final lang = await storage.read('lang');
     locale = Locale(lang == 'en' ? 'en' : 'ar');
+    font = AppFont.of(await storage.read('font')).id;
+    themeMode = switch (await storage.read('theme')) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
     deviceId = await storage.readSecret('device_id') ?? '';
     if (deviceId.isEmpty) {
       final r = Random.secure();
@@ -66,6 +75,18 @@ class Session extends ChangeNotifier {
     locale = Locale(code);
     api.lang = code;
     await storage.write('lang', code);
+    notifyListeners();
+  }
+
+  Future<void> setFont(String id) async {
+    font = AppFont.of(id).id;
+    await storage.write('font', font);
+    notifyListeners();
+  }
+
+  Future<void> setThemeMode(ThemeMode m) async {
+    themeMode = m;
+    await storage.write('theme', m.name);
     notifyListeners();
   }
 

@@ -69,6 +69,7 @@ class _MailScreenState extends State<MailScreen> with Loader {
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 12),
                           child: DropdownButtonFormField<String>(
+                            isExpanded: true,
                             initialValue: enc,
                             decoration: InputDecoration(labelText: ar ? 'التشفير' : 'Encryption'),
                             items: const [

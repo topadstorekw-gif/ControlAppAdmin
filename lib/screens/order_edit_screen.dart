@@ -183,6 +183,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: countries.containsKey(country) ? country : null,
                       decoration: InputDecoration(labelText: ar ? 'الدولة' : 'Country'),
                       items: [for (final e in countries.entries) DropdownMenuItem(value: e.key, child: Text('${Fmt.countryFlag(e.key)} ${e.value}'))],
@@ -244,6 +245,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
                     ],
                   ),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: paymentStatus,
                     decoration: InputDecoration(labelText: ar ? 'حالة الدفع' : 'Payment status'),
                     items: [
@@ -254,6 +256,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
                   if (isNew) ...[
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: status,
                       decoration: InputDecoration(labelText: ar ? 'حالة الطلب' : 'Order status'),
                       items: [for (final s in Fmt.statuses) DropdownMenuItem(value: s, child: Text(context.l.status(s)))],

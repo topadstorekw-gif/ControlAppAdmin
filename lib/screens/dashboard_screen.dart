@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +9,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
+import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
 import 'orders_screen.dart';
@@ -56,27 +58,33 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
         return ListView(
           padding: const EdgeInsets.only(top: 4, bottom: 28),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: Text('${ar ? 'مرحباً' : 'Hello'} ${s.admin?['name'] ?? ''} 👋', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            FadeSlideIn(
+              child: _TodayCard(today: Map<String, dynamic>.from((d['today'] ?? {}) as Map), name: s.admin?['name']?.toString() ?? ''),
             ),
-            _StoreStatusCard(status: st, canEdit: s.can('store_status_edit'), onChanged: reload),
-            _TodayCard(today: Map<String, dynamic>.from((d['today'] ?? {}) as Map)),
-            _attention(counts),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: SegmentedButton<int>(
-                segments: [
-                  for (final n in [7, 14, 30]) ButtonSegment(value: n, label: Text('$n ${context.tr('days')}')),
-                ],
-                selected: {days},
-                onSelectionChanged: (v) {
-                  setState(() => days = v.first);
-                  reload();
-                },
+            FadeSlideIn(
+              index: 1,
+              child: _StoreStatusCard(status: st, canEdit: s.can('store_status_edit'), onChanged: reload),
+            ),
+            FadeSlideIn(index: 2, child: _attention(counts)),
+            FadeSlideIn(
+              index: 3,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final n in [7, 14, 30]) ButtonSegment(value: n, label: Text('$n ${context.tr('days')}')),
+                  ],
+                  selected: {days},
+                  onSelectionChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    setState(() => days = v.first);
+                    reload();
+                  },
+                ),
               ),
             ),
-            _kpis(d),
+            FadeSlideIn(index: 4, child: _kpis(d)),
             _SalesChart(series: ((d['series'] ?? []) as List).map((e) => (e as num).toDouble()).toList(), previous: ((d['previous'] ?? []) as List).map((e) => (e as num).toDouble()).toList()),
             _latest(d),
             _lowStock(d),
@@ -89,21 +97,31 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
 
   Widget _attention(Map<String, dynamic> c) {
     Widget tile(String label, int n, IconData icon, Color color, VoidCallback onTap) => Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+      child: Pressable(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          decoration: BoxDecoration(color: color.withValues(alpha: .10), borderRadius: BorderRadius.circular(16)),
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: n > 0 ? color.withValues(alpha: .45) : Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .6)),
+            boxShadow: [if (n > 0) BoxShadow(color: color.withValues(alpha: .12), blurRadius: 14, offset: const Offset(0, 4))],
+          ),
           child: Column(
             children: [
-              Icon(icon, color: color),
+              IconBox(icon, color: color, size: 34),
               const SizedBox(height: 6),
-              Text(
-                '$n',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color),
+              CountUp(
+                value: n.toDouble(),
+                format: (v) => '${v.round()}',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: n > 0 ? color : null),
               ),
-              Text(label, maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5)),
+              Text(
+                label,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline, height: 1.2),
+              ),
             ],
           ),
         ),
@@ -114,13 +132,13 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       child: Row(
         children: [
-          tile(context.tr('new_orders'), n('new_orders'), Icons.fiber_new_rounded, const Color(0xFF2563EB), () => widget.onOpenTab(1)),
+          tile(context.tr('new_orders'), n('new_orders'), Icons.fiber_new_rounded, Brand.blue, () => widget.onOpenTab(1)),
           const SizedBox(width: 8),
-          tile(context.tr('pending_reviews'), n('pending_reviews'), Icons.star_half_rounded, const Color(0xFFD97706), () => push(context, const ReviewsScreen())),
+          tile(context.tr('pending_reviews'), n('pending_reviews'), Icons.star_half_rounded, Brand.orange, () => push(context, const ReviewsScreen())),
           const SizedBox(width: 8),
-          tile(context.tr('low_stock'), n('low_stock'), Icons.warning_amber_rounded, const Color(0xFFEA580C), () => push(context, const ProductsScreen(initialStock: 'low'))),
+          tile(context.tr('low_stock'), n('low_stock'), Icons.warning_amber_rounded, Brand.amber, () => push(context, const ProductsScreen(initialStock: 'low'))),
           const SizedBox(width: 8),
-          tile(context.tr('out_of_stock'), n('out_of_stock'), Icons.remove_shopping_cart_outlined, const Color(0xFFDC2626), () => push(context, const ProductsScreen(initialStock: 'out'))),
+          tile(context.tr('out_of_stock'), n('out_of_stock'), Icons.remove_shopping_cart_outlined, Brand.red, () => push(context, const ProductsScreen(initialStock: 'out'))),
         ],
       ),
     );
@@ -128,7 +146,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
 
   Widget _kpis(Map<String, dynamic> d) {
     final ar = context.l.isAr;
-    Widget kpi(String label, String value, dynamic change, IconData icon) {
+    Widget kpi(String label, num? raw, String Function(double) fmt, dynamic change, IconData icon) {
       final ch = (change as num?)?.toInt();
       final up = (ch ?? 0) >= 0;
       return Card(
@@ -140,8 +158,8 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(width: 6),
+                  IconBox(icon, color: Brand.orange, size: 30),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(label, style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12.5)),
                   ),
@@ -151,13 +169,17 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
-                child: Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                child: CountUp(
+                  value: (raw ?? 0).toDouble(),
+                  format: fmt,
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                ),
               ),
               const SizedBox(height: 4),
               if (ch != null)
                 Text(
                   '${up ? '▲' : '▼'} ${ch.abs()}%',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: up ? const Color(0xFF16A34A) : const Color(0xFFDC2626)),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: up ? Brand.green : Brand.red),
                 )
               else
                 Text('—', style: TextStyle(color: Theme.of(context).colorScheme.outline)),
@@ -179,14 +201,14 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
             children: [
               SizedBox(
                 width: w,
-                child: kpi(context.tr('sales'), Fmt.money(d['sales'] as num?, ar: ar), d['sales_change'], Icons.payments_outlined),
+                child: kpi(context.tr('sales'), d['sales'] as num?, (v) => Fmt.money(v, ar: ar), d['sales_change'], Icons.payments_outlined),
               ),
-              SizedBox(width: w, child: kpi(context.tr('orders'), '${d['orders'] ?? 0}', d['orders_change'], Icons.receipt_long_outlined)),
+              SizedBox(width: w, child: kpi(context.tr('orders'), d['orders'] as num?, (v) => '${v.round()}', d['orders_change'], Icons.receipt_long_outlined)),
               SizedBox(
                 width: w,
-                child: kpi(context.tr('avg_order'), Fmt.money(d['avg'] as num?, ar: ar), d['avg_change'], Icons.analytics_outlined),
+                child: kpi(context.tr('avg_order'), d['avg'] as num?, (v) => Fmt.money(v, ar: ar), d['avg_change'], Icons.analytics_outlined),
               ),
-              SizedBox(width: w, child: kpi(context.tr('new_customers'), '${d['customers'] ?? 0}', d['customers_change'], Icons.person_add_alt_outlined)),
+              SizedBox(width: w, child: kpi(context.tr('new_customers'), d['customers'] as num?, (v) => '${v.round()}', d['customers_change'], Icons.person_add_alt_outlined)),
             ],
           );
         },
@@ -208,10 +230,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
                 for (final o in list)
                   ListTile(
                     onTap: () => push(context, OrderDetailScreen(orderId: (o['id'] as num).toInt())),
-                    leading: CircleAvatar(
-                      backgroundColor: Fmt.statusColor(o['status'].toString()).withValues(alpha: .14),
-                      child: Icon(Fmt.statusIcon(o['status'].toString()), color: Fmt.statusColor(o['status'].toString()), size: 20),
-                    ),
+                    leading: IconBox(Fmt.statusIcon(o['status'].toString()), color: Fmt.statusColor(o['status'].toString()), size: 40),
                     title: Text('#${o['number']} · ${o['customer'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text('${Fmt.countryFlag(o['country']?.toString())} ${Fmt.ago(o['created_at'], ar: context.l.isAr)}'),
                     trailing: Column(
@@ -277,7 +296,12 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
                   const SizedBox(height: 4),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(value: (t['qty'] as num) / maxQ, minHeight: 6),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: (t['qty'] as num) / maxQ),
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 7, color: Brand.orange),
+                    ),
                   ),
                 ],
               ),
@@ -299,22 +323,14 @@ class _StoreStatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final open = status['site_enabled'] != false;
     final buying = status['purchase_enabled'] != false;
-    final color = !open ? const Color(0xFFDC2626) : (!buying ? const Color(0xFFD97706) : const Color(0xFF16A34A));
+    final color = !open ? Brand.red : (!buying ? Brand.amber : Brand.green);
     final label = !open ? context.tr('store_closed') : (!buying ? context.tr('purchase_off') : context.tr('store_open'));
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: ListTile(
         key: const Key('store_status_card'),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        leading: Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            boxShadow: [BoxShadow(color: color.withValues(alpha: .4), blurRadius: 8)],
-          ),
-        ),
+        leading: _PulseDot(color: color),
         title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(context.tr('store_status')),
         trailing: const Icon(Icons.chevron_right_rounded),
@@ -328,52 +344,152 @@ class _StoreStatusCard extends StatelessWidget {
 }
 
 class _TodayCard extends StatelessWidget {
-  const _TodayCard({required this.today});
+  const _TodayCard({required this.today, required this.name});
 
   final Map<String, dynamic> today;
+  final String name;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final ar = context.l.isAr;
+    final h = DateTime.now().hour;
+    final greet = ar ? (h < 12 ? 'صباح الخير' : 'مساء الخير') : (h < 12 ? 'Good morning' : 'Good evening');
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [cs.primary, Color.lerp(cs.primary, Colors.black, .25)!], begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd),
-        borderRadius: BorderRadius.circular(20),
+        gradient: Brand.header,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [BoxShadow(color: Brand.navy.withValues(alpha: .25), blurRadius: 24, offset: const Offset(0, 10))],
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${context.tr('sales')} · ${context.tr('today')}', style: const TextStyle(color: Colors.white70)),
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    Fmt.money(today['sales'] as num?, ar: context.l.isAr),
-                    style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          children: [
+            // دوائر زخرفية بلون المتجر
+            PositionedDirectional(end: -40, top: -50, child: _Blob(size: 150, color: Brand.orange.withValues(alpha: .22))),
+            PositionedDirectional(start: -30, bottom: -60, child: _Blob(size: 130, color: Brand.gold.withValues(alpha: .10))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$greet${name.isEmpty ? '' : '، $name'} 👋',
+                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            children: [
-              Text(
-                '${today['orders'] ?? 0}',
-                style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${context.tr('sales')} · ${context.tr('today')}',
+                              style: const TextStyle(color: Brand.gold, fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: CountUp(
+                                value: ((today['sales'] as num?) ?? 0).toDouble(),
+                                format: (v) => Fmt.money(v, ar: ar),
+                                style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(gradient: Brand.accent, borderRadius: BorderRadius.circular(16)),
+                        child: Column(
+                          children: [
+                            CountUp(
+                              value: ((today['orders'] as num?) ?? 0).toDouble(),
+                              format: (v) => '${v.round()}',
+                              style: const TextStyle(color: Brand.navy, fontSize: 22, fontWeight: FontWeight.w800),
+                            ),
+                            Text(
+                              context.tr('orders'),
+                              style: const TextStyle(color: Brand.navy, fontSize: 11.5, fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              Text(context.tr('orders'), style: const TextStyle(color: Colors.white70)),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _Blob extends StatelessWidget {
+  const _Blob({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+  );
+}
+
+/// نقطة حالة المتجر تنبض بهدوء
+class _PulseDot extends StatefulWidget {
+  const _PulseDot({required this.color});
+
+  final Color color;
+
+  @override
+  State<_PulseDot> createState() => _PulseDotState();
+}
+
+class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 28,
+    height: 28,
+    child: AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) => Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 12 + 16 * _c.value,
+            height: 12 + 16 * _c.value,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: widget.color.withValues(alpha: .35 * (1 - _c.value)),
+            ),
+          ),
+          Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _SalesChart extends StatelessWidget {
@@ -396,7 +512,10 @@ class _SalesChart extends StatelessWidget {
       barWidth: dashed ? 1.6 : 3,
       dashArray: dashed ? [5, 4] : null,
       dotData: const FlDotData(show: false),
-      belowBarData: BarAreaData(show: !dashed, color: c.withValues(alpha: .10)),
+      belowBarData: BarAreaData(
+        show: !dashed,
+        gradient: LinearGradient(colors: [c.withValues(alpha: .28), c.withValues(alpha: 0)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+      ),
     );
     return SectionCard(
       title: context.tr('sales'),
@@ -441,7 +560,7 @@ class _SalesChart extends StatelessWidget {
                   getTooltipItems: (spots) => [for (final s in spots) LineTooltipItem(Fmt.money(s.y, ar: false), const TextStyle(color: Colors.white, fontSize: 12))],
                 ),
               ),
-              lineBarsData: [if (previous.length == cur.length) line(previous, cs.outline, dashed: true), line(cur, cs.primary)],
+              lineBarsData: [if (previous.length == cur.length) line(previous, cs.outline, dashed: true), line(cur, Brand.orange)],
             ),
           ),
         ),

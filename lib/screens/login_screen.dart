@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/api_client.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
+import '../core/theme.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -76,12 +77,27 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Container(
-                        width: 84,
-                        height: 84,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(24)),
-                        child: const Icon(Icons.storefront_rounded, size: 46, color: Colors.white),
+                      Center(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(begin: .6, end: 1),
+                          duration: const Duration(milliseconds: 700),
+                          curve: Curves.easeOutBack,
+                          builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                          child: Container(
+                            width: 92,
+                            height: 92,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              gradient: Brand.header,
+                              borderRadius: BorderRadius.circular(28),
+                              boxShadow: [BoxShadow(color: Brand.navy.withValues(alpha: .3), blurRadius: 24, offset: const Offset(0, 10))],
+                            ),
+                            child: ShaderMask(
+                              shaderCallback: (r) => Brand.accent.createShader(r),
+                              child: const Icon(Icons.storefront_rounded, size: 50, color: Colors.white),
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 18),
                       Text(

@@ -62,6 +62,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> with Loader {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: cod['order_status']?.toString(),
                     decoration: InputDecoration(labelText: ar ? 'حالة الطلب عند إنشائه' : 'Initial order status'),
                     items: [

@@ -622,6 +622,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DropdownButtonFormField<int?>(
+                    isExpanded: true,
                     initialValue: brands.any((b) => b['id'] == p['brand_id']) ? p['brand_id'] as int? : null,
                     decoration: InputDecoration(labelText: ar ? 'العلامة التجارية' : 'Brand'),
                     items: [
