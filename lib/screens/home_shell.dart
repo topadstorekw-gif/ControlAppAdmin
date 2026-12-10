@@ -18,6 +18,7 @@ import 'dashboard_screen.dart';
 import 'more_screen.dart';
 import 'orders_screen.dart';
 import 'products_screen.dart';
+import '../widgets/amazon_nav.dart';
 import 'reviews_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -106,23 +107,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             const MoreScreen(),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: (i) => setState(() => tab = i),
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            NavigationDestination(icon: const Icon(Icons.space_dashboard_outlined), selectedIcon: const Icon(Icons.space_dashboard_rounded), label: l.t('dashboard')),
-            NavigationDestination(
-              icon: Badge(isLabelVisible: s.newOrders > 0, label: Text('${s.newOrders}'), child: const Icon(Icons.receipt_long_outlined)),
-              selectedIcon: Badge(isLabelVisible: s.newOrders > 0, label: Text('${s.newOrders}'), child: const Icon(Icons.receipt_long_rounded)),
-              label: l.t('orders'),
-            ),
-            NavigationDestination(icon: const Icon(Icons.inventory_2_outlined), selectedIcon: const Icon(Icons.inventory_2_rounded), label: l.t('products')),
-            NavigationDestination(icon: const Icon(Icons.people_outline_rounded), selectedIcon: const Icon(Icons.people_rounded), label: l.t('customers')),
-            NavigationDestination(
-              icon: Badge(isLabelVisible: s.pendingReviews > 0, label: Text('${s.pendingReviews}'), child: const Icon(Icons.menu_rounded)),
-              label: l.t('more'),
-            ),
+        bottomNavigationBar: AmazonNavBar(
+          index: tab,
+          onTap: (i) => setState(() => tab = i),
+          items: [
+            NavItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: l.t('dashboard')),
+            NavItem(icon: Icons.receipt_long_outlined, selectedIcon: Icons.receipt_long_rounded, label: l.t('orders'), badge: s.newOrders),
+            NavItem(icon: Icons.inventory_2_outlined, selectedIcon: Icons.inventory_2_rounded, label: l.t('products')),
+            NavItem(icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: l.t('customers')),
+            NavItem(icon: Icons.menu_rounded, selectedIcon: Icons.menu_open_rounded, label: l.t('more'), badge: s.pendingReviews),
           ],
         ),
       ),

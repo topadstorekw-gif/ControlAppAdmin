@@ -11,6 +11,8 @@ class Brand {
   static const gold = Color(0xFFFEBD69);
   static const yellow = Color(0xFFFFD814); // زر «أضف للسلة»
   static const link = Color(0xFF007185);
+  static const teal = Color(0xFF008296); // لون التبويب المختار في تطبيق أمازون
+  static const sun = Color(0xFFFFA41C); // زر «اشترِ الآن»
   static const page = Color(0xFFEAEDED);
 
   static const green = Color(0xFF067D62);
@@ -18,11 +20,11 @@ class Brand {
   static const amber = Color(0xFFB25E00);
   static const blue = Color(0xFF0B5CAD);
 
-  /// تدرّج الهيدر (بطاقات المبيعات والترحيب)
-  static const header = LinearGradient(colors: [navy, navy2, slate], begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd);
+  /// تدرّج الهيدر مثل تطبيق أمازون (فيروزي ← نعناعي) والنص عليه كحلي
+  static const header = LinearGradient(colors: [Color(0xFF7FD4E0), Color(0xFF9EE3D6), Color(0xFFB7EBCB)], begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd);
 
-  /// تدرّج الأزرار البرتقالية
-  static const accent = LinearGradient(colors: [gold, orange], begin: Alignment.topCenter, end: Alignment.bottomCenter);
+  /// تدرّج الأزرار الصفراء
+  static const accent = LinearGradient(colors: [Color(0xFFFFE15A), yellow], begin: Alignment.topCenter, end: Alignment.bottomCenter);
 }
 
 /// الخطوط المتاحة داخل التطبيق (من الإعدادات ← المظهر)
@@ -57,16 +59,16 @@ class AppTheme {
     final fg = dark ? const Color(0xFFEEF1F4) : Brand.navy;
     final muted = dark ? const Color(0xFF9AA5B1) : const Color(0xFF565959);
 
-    final scheme = ColorScheme.fromSeed(seedColor: Brand.orange, brightness: b).copyWith(
-      primary: dark ? Brand.orange : Brand.navy2,
+    final scheme = ColorScheme.fromSeed(seedColor: Brand.yellow, brightness: b).copyWith(
+      primary: dark ? Brand.yellow : Brand.navy2,
       onPrimary: dark ? Brand.navy : Colors.white,
       primaryContainer: dark ? const Color(0xFF3A2A12) : const Color(0xFFFFF1DB),
       onPrimaryContainer: dark ? Brand.gold : Brand.amber,
-      secondary: Brand.orange,
+      secondary: Brand.yellow,
       onSecondary: Brand.navy,
       secondaryContainer: dark ? const Color(0xFF3A2A12) : const Color(0xFFFFE8C2),
       onSecondaryContainer: dark ? Brand.gold : Brand.navy,
-      tertiary: Brand.link,
+      tertiary: Brand.teal,
       surface: card,
       onSurface: fg,
       surfaceContainerLowest: card,
@@ -133,14 +135,14 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Brand.orange, width: 1.6),
+          borderSide: const BorderSide(color: Brand.teal, width: 1.6),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         floatingLabelStyle: TextStyle(color: dark ? Brand.gold : Brand.amber, fontWeight: FontWeight.w600),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: Brand.orange,
+          backgroundColor: Brand.yellow,
           foregroundColor: Brand.navy,
           disabledBackgroundColor: line,
           minimumSize: const Size(48, 52),
@@ -159,7 +161,7 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: dark ? Brand.gold : Brand.link)),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: Brand.orange,
+        backgroundColor: Brand.yellow,
         foregroundColor: Brand.navy,
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -169,7 +171,7 @@ class AppTheme {
         elevation: 0,
         backgroundColor: card,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: Brand.orange.withValues(alpha: dark ? .22 : .18),
+        indicatorColor: Brand.yellow.withValues(alpha: dark ? .22 : .35),
         indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? (dark ? Brand.orange : Brand.navy2) : muted, size: 24)),
         labelTextStyle: WidgetStateProperty.resolveWith(
@@ -178,12 +180,12 @@ class AppTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : null),
-        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Brand.orange : null),
+        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Brand.teal : null),
         trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.transparent : null),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Brand.orange.withValues(alpha: .2) : null),
+          backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Brand.yellow.withValues(alpha: .45) : null),
           foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? (dark ? Brand.gold : Brand.navy) : muted),
           side: WidgetStatePropertyAll(BorderSide(color: line)),
           textStyle: WidgetStatePropertyAll(TextStyle(fontFamily: family, fontWeight: FontWeight.w700)),
@@ -192,11 +194,11 @@ class AppTheme {
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         side: BorderSide(color: line),
-        selectedColor: Brand.orange.withValues(alpha: .2),
+        selectedColor: Brand.yellow.withValues(alpha: .45),
         labelStyle: TextStyle(fontFamily: family, fontWeight: FontWeight.w600, color: fg),
       ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(color: Brand.orange, linearTrackColor: line, circularTrackColor: Colors.transparent),
-      badgeTheme: const BadgeThemeData(backgroundColor: Brand.orange, textColor: Brand.navy),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: Brand.teal, linearTrackColor: line, circularTrackColor: Colors.transparent),
+      badgeTheme: const BadgeThemeData(backgroundColor: Brand.sun, textColor: Brand.navy),
       listTileTheme: ListTileThemeData(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         iconColor: dark ? Brand.gold : Brand.navy2,

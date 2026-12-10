@@ -96,49 +96,60 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
   }
 
   Widget _attention(Map<String, dynamic> c) {
-    Widget tile(String label, int n, IconData icon, Color color, VoidCallback onTap) => Expanded(
-      child: Pressable(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: n > 0 ? color.withValues(alpha: .45) : Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .6)),
-            boxShadow: [if (n > 0) BoxShadow(color: color.withValues(alpha: .12), blurRadius: 14, offset: const Offset(0, 4))],
-          ),
-          child: Column(
-            children: [
-              IconBox(icon, color: color, size: 34),
-              const SizedBox(height: 6),
-              CountUp(
-                value: n.toDouble(),
-                format: (v) => '${v.round()}',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: n > 0 ? color : null),
-              ),
-              Text(
-                label,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline, height: 1.2),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
     int n(String k) => (c[k] as num?)?.toInt() ?? 0;
+    final tiles = [
+      _AttnTile(
+        key: const Key('attn_new_orders'),
+        label: context.tr('new_orders'),
+        count: n('new_orders'),
+        icon: Icons.shopping_bag_rounded,
+        colors: const [Color(0xFF3B9BFF), Color(0xFF0B5CAD)],
+        onTap: () => widget.onOpenTab(1),
+      ),
+      _AttnTile(
+        key: const Key('attn_reviews'),
+        label: context.tr('pending_reviews'),
+        count: n('pending_reviews'),
+        icon: Icons.reviews_rounded,
+        colors: const [Color(0xFFFFD814), Color(0xFFFFA41C)],
+        onTap: () => push(context, const ReviewsScreen()),
+      ),
+      _AttnTile(
+        key: const Key('attn_low'),
+        label: context.tr('low_stock'),
+        count: n('low_stock'),
+        icon: Icons.warning_rounded,
+        colors: const [Color(0xFFFFB547), Color(0xFFD9730D)],
+        onTap: () => push(context, const ProductsScreen(initialStock: 'low')),
+      ),
+      _AttnTile(
+        key: const Key('attn_out'),
+        label: context.tr('out_of_stock'),
+        count: n('out_of_stock'),
+        icon: Icons.remove_shopping_cart_rounded,
+        colors: const [Color(0xFFFF6B5A), Color(0xFFB12704)],
+        onTap: () => push(context, const ProductsScreen(initialStock: 'out')),
+      ),
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-      child: Row(
+      child: Column(
         children: [
-          tile(context.tr('new_orders'), n('new_orders'), Icons.fiber_new_rounded, Brand.blue, () => widget.onOpenTab(1)),
-          const SizedBox(width: 8),
-          tile(context.tr('pending_reviews'), n('pending_reviews'), Icons.star_half_rounded, Brand.orange, () => push(context, const ReviewsScreen())),
-          const SizedBox(width: 8),
-          tile(context.tr('low_stock'), n('low_stock'), Icons.warning_amber_rounded, Brand.amber, () => push(context, const ProductsScreen(initialStock: 'low'))),
-          const SizedBox(width: 8),
-          tile(context.tr('out_of_stock'), n('out_of_stock'), Icons.remove_shopping_cart_outlined, Brand.red, () => push(context, const ProductsScreen(initialStock: 'out'))),
+          Row(
+            children: [
+              Expanded(child: tiles[0]),
+              const SizedBox(width: 10),
+              Expanded(child: tiles[1]),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: tiles[2]),
+              const SizedBox(width: 10),
+              Expanded(child: tiles[3]),
+            ],
+          ),
         ],
       ),
     );
@@ -158,7 +169,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
             children: [
               Row(
                 children: [
-                  IconBox(icon, color: Brand.orange, size: 30),
+                  IconBox(icon, color: Brand.teal, size: 30),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(label, style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12.5)),
@@ -300,7 +311,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
                       tween: Tween(begin: 0, end: (t['qty'] as num) / maxQ),
                       duration: const Duration(milliseconds: 900),
                       curve: Curves.easeOutCubic,
-                      builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 7, color: Brand.orange),
+                      builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 7, color: Brand.sun),
                     ),
                   ),
                 ],
@@ -359,15 +370,15 @@ class _TodayCard extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: Brand.header,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: [BoxShadow(color: Brand.navy.withValues(alpha: .25), blurRadius: 24, offset: const Offset(0, 10))],
+        boxShadow: [BoxShadow(color: Brand.teal.withValues(alpha: .22), blurRadius: 24, offset: const Offset(0, 10))],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
         child: Stack(
           children: [
             // دوائر زخرفية بلون المتجر
-            PositionedDirectional(end: -40, top: -50, child: _Blob(size: 150, color: Brand.orange.withValues(alpha: .22))),
-            PositionedDirectional(start: -30, bottom: -60, child: _Blob(size: 130, color: Brand.gold.withValues(alpha: .10))),
+            PositionedDirectional(end: -40, top: -50, child: _Blob(size: 150, color: Colors.white.withValues(alpha: .4))),
+            PositionedDirectional(start: -30, bottom: -60, child: _Blob(size: 130, color: Brand.yellow.withValues(alpha: .25))),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
               child: Column(
@@ -375,7 +386,7 @@ class _TodayCard extends StatelessWidget {
                 children: [
                   Text(
                     '$greet${name.isEmpty ? '' : '، $name'} 👋',
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                    style: const TextStyle(color: Brand.navy, fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -387,7 +398,7 @@ class _TodayCard extends StatelessWidget {
                           children: [
                             Text(
                               '${context.tr('sales')} · ${context.tr('today')}',
-                              style: const TextStyle(color: Brand.gold, fontSize: 12.5, fontWeight: FontWeight.w600),
+                              style: const TextStyle(color: Color(0xFF0F5E66), fontSize: 12.5, fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 4),
                             FittedBox(
@@ -396,7 +407,7 @@ class _TodayCard extends StatelessWidget {
                               child: CountUp(
                                 value: ((today['sales'] as num?) ?? 0).toDouble(),
                                 format: (v) => Fmt.money(v, ar: ar),
-                                style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800),
+                                style: const TextStyle(color: Brand.navy, fontSize: 28, fontWeight: FontWeight.w800),
                               ),
                             ),
                           ],
@@ -425,6 +436,79 @@ class _TodayCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// مربع «يحتاج انتباهك»: أيقونة بتدرّج لوني، رقم كبير، وشريط ملوّن عندما يوجد شيء
+class _AttnTile extends StatelessWidget {
+  const _AttnTile({super.key, required this.label, required this.count, required this.icon, required this.colors, required this.onTap});
+
+  final String label;
+  final int count;
+  final IconData icon;
+  final List<Color> colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final active = count > 0;
+    final main = colors.last;
+    return Pressable(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        height: 88,
+        decoration: BoxDecoration(
+          color: active ? Color.alphaBlend(main.withValues(alpha: dark ? .16 : .07), Theme.of(context).cardTheme.color ?? cs.surface) : Theme.of(context).cardTheme.color,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: active ? main.withValues(alpha: .35) : cs.outlineVariant.withValues(alpha: .6)),
+          boxShadow: [if (active) BoxShadow(color: main.withValues(alpha: .14), blurRadius: 16, offset: const Offset(0, 6))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Row(
+            children: [
+              // شريط جانبي ملوّن
+              AnimatedContainer(duration: const Duration(milliseconds: 300), width: 4, color: active ? main : Colors.transparent),
+              const SizedBox(width: 8),
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(colors: active ? colors : [cs.outlineVariant, cs.outline.withValues(alpha: .7)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                  boxShadow: [if (active) BoxShadow(color: main.withValues(alpha: .35), blurRadius: 10, offset: const Offset(0, 4))],
+                ),
+                child: Icon(icon, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CountUp(
+                      value: count.toDouble(),
+                      format: (v) => '${v.round()}',
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.1, color: active ? (dark ? colors.first : main) : cs.outline),
+                    ),
+                    Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w600, color: active ? cs.onSurface : cs.outline),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
         ),
       ),
     );
@@ -560,7 +644,7 @@ class _SalesChart extends StatelessWidget {
                   getTooltipItems: (spots) => [for (final s in spots) LineTooltipItem(Fmt.money(s.y, ar: false), const TextStyle(color: Colors.white, fontSize: 12))],
                 ),
               ),
-              lineBarsData: [if (previous.length == cur.length) line(previous, cs.outline, dashed: true), line(cur, Brand.orange)],
+              lineBarsData: [if (previous.length == cur.length) line(previous, cs.outline, dashed: true), line(cur, Brand.sun)],
             ),
           ),
         ),

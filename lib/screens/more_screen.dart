@@ -107,10 +107,10 @@ class MoreScreen extends StatelessWidget {
                       children: [
                         Text(
                           name,
-                          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+                          style: const TextStyle(color: Brand.navy, fontSize: 17, fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 2),
-                        Text('${l.t('role_$role')} · ${s.storeUrl.replaceFirst('https://', '')}', style: const TextStyle(color: Brand.gold, fontSize: 12.5)),
+                        Text('${l.t('role_$role')} · ${s.storeUrl.replaceFirst('https://', '')}', style: const TextStyle(color: Color(0xFF0F5E66), fontSize: 12.5)),
                       ],
                     ),
                   ),

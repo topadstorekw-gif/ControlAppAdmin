@@ -90,12 +90,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             decoration: BoxDecoration(
                               gradient: Brand.header,
                               borderRadius: BorderRadius.circular(28),
-                              boxShadow: [BoxShadow(color: Brand.navy.withValues(alpha: .3), blurRadius: 24, offset: const Offset(0, 10))],
+                              boxShadow: [BoxShadow(color: Brand.teal.withValues(alpha: .3), blurRadius: 24, offset: const Offset(0, 10))],
                             ),
-                            child: ShaderMask(
-                              shaderCallback: (r) => Brand.accent.createShader(r),
-                              child: const Icon(Icons.storefront_rounded, size: 50, color: Colors.white),
-                            ),
+                            child: const Icon(Icons.storefront_rounded, size: 50, color: Brand.navy),
                           ),
                         ),
                       ),
