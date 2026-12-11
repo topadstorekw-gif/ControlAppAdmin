@@ -180,6 +180,8 @@ class L10n {
     'brands': ['العلامات التجارية', 'Brands'],
     'pages_footer': ['الصفحات والفوتر', 'Pages & footer'],
     'home_slider': ['سلايدر الرئيسية', 'Home slider'],
+    'delivery_hours': ['أوقات التوصيل', 'Delivery hours'],
+    'whatsapp_settings': ['واتساب والرسائل', 'WhatsApp & messages'],
     'hero_banner': ['البنر الرئيسي', 'Hero banner'],
     'font': ['الخط', 'Font'],
     'theme_mode': ['الوضع', 'Mode'],

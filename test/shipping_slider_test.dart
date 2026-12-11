@@ -1,5 +1,6 @@
 import 'package:control_app_admin/screens/catalog/slider_screen.dart';
 import 'package:control_app_admin/screens/orders_screen.dart';
+import 'package:control_app_admin/screens/settings/delivery_hours_screen.dart';
 import 'package:control_app_admin/screens/settings/shipping_screen.dart';
 import 'package:control_app_admin/screens/shipment.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,42 +116,45 @@ void main() {
     });
   });
 
-  testWidgets('تنبيه خارج أوقات التوصيل يُحفظ مع الشحن', (t) async {
+  Map<String, dynamic> settingsWith(Map? dh) => {
+    'store': {'name_ar': 'م'},
+    'customer_accounts': {},
+    'shipping': {
+      'default_weight_kg': 0.5,
+      'kw': {'enabled': true},
+      'countries': {},
+    },
+    'delivery_hours': ?dh,
+    'country_names': {'KW': 'الكويت', 'SA': 'السعودية'},
+  };
+
+  testWidgets('شاشة أوقات التوصيل: تعديل وحفظ', (t) async {
     await phone(t);
     final env = TestEnv(role: 'manager');
     env.server
       ..on(
         'GET',
         '/api/mobile/admin/settings',
-        (_) => {
-          'store': {'name_ar': 'م'},
-          'customer_accounts': {},
-          'shipping': {
-            'default_weight_kg': 0.5,
-            'kw': {'enabled': true},
-            'countries': {},
-          },
-          'delivery_hours': {
-            'enabled': true,
-            'from': '23:00',
-            'to': '14:00',
-            'message': 'خارج الأوقات',
-            'countries': ['KW'],
-            'show_cart': true,
-            'show_checkout': true,
-          },
-          'country_names': {'KW': 'الكويت', 'SA': 'السعودية'},
-        },
+        (_) => settingsWith({
+          'enabled': true,
+          'from': '23:00',
+          'to': '14:00',
+          'message': 'من {from} إلى {to}',
+          'countries': ['KW'],
+          'show_cart': true,
+          'show_checkout': true,
+        }),
       )
       ..on('PUT', '/api/mobile/admin/settings', (_) => {'message': 'تم حفظ الإعدادات.'});
-    await t.pumpWidget(env.wrap(const ShippingScreen()));
+    await t.pumpWidget(env.wrap(const DeliveryHoursScreen()));
     await t.pumpAndSettle();
     expect(find.text('11:00 م'), findsOneWidget);
     expect(find.text('2:00 م'), findsOneWidget);
+    expect(find.text('من 11:00 م إلى 2:00 م'), findsOneWidget); // المعاينة
     await t.tap(find.byKey(const Key('dh_enabled')));
     await t.enterText(find.byKey(const Key('dh_message')), 'نوصل بكرة');
     await t.pump();
-    await t.tap(find.text('حفظ').last);
+    await t.tap(find.byKey(const Key('save_dh')));
     await t.pumpAndSettle();
     final b = env.server.bodyOf(env.server.calls('PUT', '/api/mobile/admin/settings').single);
     expect(b['delivery_hours'], {
@@ -162,7 +166,32 @@ void main() {
       'show_cart': true,
       'show_checkout': true,
     });
-    expect(b['shipping'], isA<Map>());
+    expect(b.containsKey('shipping'), isFalse);
+  });
+
+  testWidgets('أوقات التوصيل: المتجر القديم يظهر له تنبيه التحديث', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on('GET', '/api/mobile/admin/settings', (_) => settingsWith(null));
+    await t.pumpWidget(env.wrap(const DeliveryHoursScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('يحتاج تحديث المتجر'), findsOneWidget);
+    expect(find.byKey(const Key('save_dh')), findsNothing);
+  });
+
+  testWidgets('الشحن: رابط لشاشة أوقات التوصيل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '/api/mobile/admin/settings',
+      (_) => settingsWith({'enabled': true, 'from': '23:00', 'to': '14:00', 'message': 'x', 'countries': [], 'show_cart': true, 'show_checkout': true}),
+    );
+    await t.pumpWidget(env.wrap(const ShippingScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('open_delivery_hours')));
+    await t.pumpAndSettle();
+    expect(find.byType(DeliveryHoursScreen), findsOneWidget);
   });
 
   group('السلايدر', () {

@@ -12,6 +12,8 @@
 
 - الشحن ورقم التتبع (`lib/screens/shipment.dart`: بطاقة في الطلب + PUT orders/{id}/shipment، و shipment مع تغيير الحالة إلى shipped)،
   تنبيه خارج أوقات التوصيل (الإعدادات ← الشحن، `delivery_hours` ضمن PUT admin/settings)، سلايدر الرئيسية (`catalog/slider_screen.dart`، GET/PUT admin/slider).
+- واتساب والرسائل كاملة (`settings/whatsapp_screen.dart`، GET/PUT admin/notifications + evolution status/connect/logout + test-whatsapp)،
+  وشاشة مستقلة لأوقات التوصيل (`settings/delivery_hours_screen.dart`) في قائمة الإعدادات ورابط لها من الشحن.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)
 مكتبة الوسائط ورفع الصور (ومنها إضافة شرائح جديدة للسلايدر)، أقسام الصفحة الرئيسية، محتوى الصفحات (المحرر).

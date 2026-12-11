@@ -5,6 +5,8 @@ import '../../core/format.dart';
 import '../../core/l10n.dart';
 import '../../core/session.dart';
 import '../../widgets/common.dart';
+import '../../core/nav.dart';
+import 'delivery_hours_screen.dart';
 import 'store_settings_screen.dart';
 
 /// الشحن والتوصيل: داخل الكويت (عادي وسريع) وباقي الدول بالوزن
@@ -17,8 +19,6 @@ class ShippingScreen extends StatefulWidget {
 
 class _ShippingScreenState extends State<ShippingScreen> with Loader {
   Map<String, dynamic> sh = {};
-  Map<String, dynamic>? dh; // تنبيه خارج أوقات عمل التوصيل (null = خادم قديم)
-  final dhMsg = TextEditingController();
   Map<String, String> names = {};
   final ctl = <String, TextEditingController>{};
 
@@ -28,8 +28,6 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
   Future<Map<String, dynamic>> fetch() async {
     final r = await apiOf(context).get('admin/settings');
     sh = _deep(r['shipping'] as Map);
-    dh = r['delivery_hours'] is Map ? _deep(r['delivery_hours'] as Map) : null;
-    dhMsg.text = (dh?['message'] ?? '').toString();
     names = Map<String, String>.from((r['country_names'] as Map).map((k, v) => MapEntry('$k', '$v')));
     ctl.clear();
     return r;
@@ -57,107 +55,6 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
       };
     }
     return {'default_weight_kg': numOf(c('default_weight_kg', sh['default_weight_kg'])) ?? 0.5, 'kw': kw, 'countries': countries};
-  }
-
-  Map<String, dynamic> _dhPayload() => {
-    'enabled': dh!['enabled'] == true,
-    'from': dh!['from'] ?? '23:00',
-    'to': dh!['to'] ?? '14:00',
-    'message': dhMsg.text.trim(),
-    'countries': List<String>.from((dh!['countries'] ?? const []) as List),
-    'show_cart': dh!['show_cart'] != false,
-    'show_checkout': dh!['show_checkout'] != false,
-  };
-
-  /// «23:00» ← نص 12 ساعة للعرض
-  String _fmtTime(String? hm, bool ar) {
-    final p = (hm ?? '00:00').split(':');
-    final h = int.tryParse(p[0]) ?? 0;
-    final m = p.length > 1 ? p[1] : '00';
-    final h12 = h % 12 == 0 ? 12 : h % 12;
-    return '$h12:$m ${h < 12 ? (ar ? 'ص' : 'AM') : (ar ? 'م' : 'PM')}';
-  }
-
-  Future<void> _pickTime(String key) async {
-    final p = (dh![key] ?? '00:00').toString().split(':');
-    final t = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: int.tryParse(p[0]) ?? 0, minute: int.tryParse(p.length > 1 ? p[1] : '0') ?? 0),
-    );
-    if (t != null) setState(() => dh![key] = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
-  }
-
-  Widget _deliveryHours(bool can, bool ar) {
-    final on = dh!['enabled'] == true;
-    final sel = List<String>.from((dh!['countries'] ?? const []) as List);
-    final cs = Theme.of(context).colorScheme;
-    Widget time(String key, String label) => Expanded(
-      child: InkWell(
-        key: Key('dh_$key'),
-        borderRadius: BorderRadius.circular(14),
-        onTap: can ? () => _pickTime(key) : null,
-        child: InputDecorator(
-          decoration: InputDecoration(labelText: label, prefixIcon: const Icon(Icons.schedule_rounded), isDense: true),
-          child: Text(_fmtTime(dh![key]?.toString(), ar), style: const TextStyle(fontWeight: FontWeight.w700)),
-        ),
-      ),
-    );
-    return SectionCard(
-      title: ar ? 'تنبيه خارج أوقات التوصيل' : 'Outside delivery hours notice',
-      icon: Icons.nightlight_round,
-      trailing: Switch.adaptive(key: const Key('dh_enabled'), value: on, onChanged: can ? (v) => setState(() => dh!['enabled'] = v) : null),
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 250),
-        opacity: on ? 1 : .5,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              ar ? 'يظهر للعميل أعلى السلة وصفحة الدفع إذا طلب في هذه الفترة (بتوقيت الكويت).' : 'Shown on cart and checkout during this period (Kuwait time).',
-              style: TextStyle(color: cs.outline, fontSize: 12.5),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [time('from', ar ? 'من الساعة' : 'From'), const SizedBox(width: 10), time('to', ar ? 'إلى الساعة' : 'To')]),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('dh_message'),
-              controller: dhMsg,
-              enabled: can,
-              maxLines: 2,
-              maxLength: 300,
-              decoration: InputDecoration(labelText: ar ? 'نص التنبيه' : 'Message', helperText: ar ? 'يمكنك استخدام {from} و {to}' : 'You can use {from} and {to}'),
-            ),
-            const SizedBox(height: 6),
-            Text(ar ? 'الدول (بدون اختيار = كل الدول)' : 'Countries (none = all)', style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final e in names.entries)
-                  FilterChip(
-                    label: Text('${Fmt.countryFlag(e.key)} ${e.value}'),
-                    selected: sel.contains(e.key),
-                    onSelected: can ? (v) => setState(() => dh!['countries'] = v ? [...sel, e.key] : sel.where((x) => x != e.key).toList()) : null,
-                  ),
-              ],
-            ),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: Text(ar ? 'إظهاره في السلة' : 'Show in cart'),
-              value: dh!['show_cart'] != false,
-              onChanged: can ? (v) => setState(() => dh!['show_cart'] = v) : null,
-            ),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: Text(ar ? 'إظهاره في صفحة الدفع' : 'Show at checkout'),
-              value: dh!['show_checkout'] != false,
-              onChanged: can ? (v) => setState(() => dh!['show_checkout'] = v) : null,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
@@ -196,7 +93,7 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
                   label: context.tr('save'),
                   icon: Icons.check_rounded,
                   onPressed: () async {
-                    final r = await saveSettings(context, data!, {'shipping': _payload(), if (dh != null) 'delivery_hours': _dhPayload()});
+                    final r = await saveSettings(context, data!, {'shipping': _payload()});
                     if (r != null) reload();
                   },
                 ),
@@ -207,7 +104,17 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
         return ListView(
           padding: const EdgeInsets.only(top: 8, bottom: 30),
           children: [
-            if (dh != null) _deliveryHours(can, ar),
+            Card(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: ListTile(
+                key: const Key('open_delivery_hours'),
+                leading: const IconBox(Icons.nightlight_round, color: Color(0xFF6D28D9), size: 40),
+                title: Text(context.tr('delivery_hours')),
+                subtitle: Text(ar ? 'تنبيه للعميل في السلة والدفع خارج أوقات التوصيل' : 'Notice on cart & checkout outside delivery hours'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => push(context, const DeliveryHoursScreen()),
+              ),
+            ),
             SectionCard(
               title: '${Fmt.countryFlag('KW')} ${names['KW'] ?? 'الكويت'}',
               child: Column(

@@ -2,11 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/api_client.dart';
 import '../../core/l10n.dart';
 import '../../core/push.dart';
 import '../../core/session.dart';
 import '../../widgets/common.dart';
+import 'whatsapp_screen.dart';
 
 /// الإشعارات: إشعارات الآيفون لهذا الجهاز، مفتاح APNs (المالك)، وتنبيهات التاجر والعملاء (واتساب والبريد)
 class NotificationsScreen extends StatefulWidget {
@@ -24,18 +24,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> with Loader {
     await context.read<PushService>().loadFromMe(await api.get('auth/me'));
     final out = <String, dynamic>{};
     if (s.can('apns_manage')) out['apns'] = await api.get('apns');
-    try {
-      out['notifications'] = await api.get('admin/notifications');
-    } on ApiException {
-      //
-    }
     return out;
   }
 
   @override
   Widget build(BuildContext context) {
     final push = context.watch<PushService>();
-    final s = context.watch<Session>();
     final ar = context.l.isAr;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('notifications'))),
@@ -88,7 +82,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> with Loader {
               ),
             ),
             if (d['apns'] is Map) _ApnsCard(cfg: Map<String, dynamic>.from(d['apns'] as Map), onSaved: reload),
-            if (d['notifications'] is Map) _MerchantCard(data: Map<String, dynamic>.from(d['notifications'] as Map), canEdit: s.can('notifications_manage'), onSaved: reload),
+            // رسائل واتساب والبريد (لك وللعملاء) في شاشتها الخاصة
+            Card(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: ListTile(
+                key: const Key('open_whatsapp'),
+                leading: const IconBox(Icons.chat_rounded, color: Color(0xFF25D366), size: 40),
+                title: Text(context.tr('whatsapp_settings')),
+                subtitle: Text(ar ? 'ربط واتساب، رسائل العملاء، تنبيهات الطلب الجديد بالبريد وواتساب' : 'WhatsApp setup, customer messages, new-order alerts'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WhatsAppScreen())),
+              ),
+            ),
           ],
         ),
       ),
@@ -190,92 +195,6 @@ class _ApnsCardState extends State<_ApnsCard> {
               }
             },
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MerchantCard extends StatefulWidget {
-  const _MerchantCard({required this.data, required this.canEdit, required this.onSaved});
-
-  final Map<String, dynamic> data;
-  final bool canEdit;
-  final VoidCallback onSaved;
-
-  @override
-  State<_MerchantCard> createState() => _MerchantCardState();
-}
-
-class _MerchantCardState extends State<_MerchantCard> {
-  late final Map<String, dynamic> n = Map<String, dynamic>.from(widget.data['notifications'] as Map);
-  late final emails = TextEditingController(text: ((n['merchant_emails'] ?? []) as List).join('\n'));
-  late final numbers = TextEditingController(text: ((n['merchant_numbers'] ?? []) as List).join('\n'));
-
-  @override
-  Widget build(BuildContext context) {
-    final ar = context.l.isAr;
-    final can = widget.canEdit;
-    Widget sw(String k, String title, [String? sub]) => SwitchListTile.adaptive(
-      contentPadding: EdgeInsets.zero,
-      title: Text(title),
-      subtitle: sub == null ? null : Text(sub),
-      value: n[k] == true,
-      onChanged: can ? (v) => setState(() => n[k] = v) : null,
-    );
-    return SectionCard(
-      title: context.tr('merchant_alerts'),
-      icon: Icons.campaign_outlined,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.data['whatsapp_ready'] == true
-                ? (ar ? 'واتساب: متصل ✓' : 'WhatsApp: connected ✓')
-                : (ar ? 'واتساب: غير مضبوط (يُضبط من لوحة الويب)' : 'WhatsApp: not configured (set up in web dashboard)'),
-            style: TextStyle(color: widget.data['whatsapp_ready'] == true ? Colors.green : Colors.orange),
-          ),
-          sw('whatsapp_enabled', ar ? 'تفعيل واتساب' : 'Enable WhatsApp'),
-          const Divider(),
-          Text(ar ? 'للتاجر عند طلب جديد' : 'Merchant: new order', style: const TextStyle(fontWeight: FontWeight.w700)),
-          sw('merchant_email', ar ? 'بريد إلكتروني' : 'Email'),
-          if (n['merchant_email'] == true)
-            TextField(
-              controller: emails,
-              enabled: can,
-              maxLines: 3,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(labelText: ar ? 'العناوين (سطر لكل بريد، حتى 5)' : 'Addresses (one per line, max 5)'),
-            ),
-          sw('merchant_whatsapp', ar ? 'واتساب' : 'WhatsApp'),
-          if (n['merchant_whatsapp'] == true)
-            TextField(
-              controller: numbers,
-              enabled: can,
-              maxLines: 3,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(labelText: ar ? 'الأرقام مع رمز الدولة (سطر لكل رقم)' : 'Numbers with country code (one per line)'),
-            ),
-          sw('merchant_push', ar ? 'إشعار المتصفح (لوحة الويب)' : 'Browser push (web dashboard)'),
-          const Divider(),
-          Text(ar ? 'للعميل (واتساب)' : 'Customer (WhatsApp)', style: const TextStyle(fontWeight: FontWeight.w700)),
-          sw('customer_placed', ar ? 'تأكيد الطلب' : 'Order confirmation'),
-          if (n['customer_placed'] == true) sw('customer_invoice', ar ? 'إرسال الفاتورة PDF بعد تأكيد الطلب (Evolution / UltraMsg)' : 'Send invoice PDF after confirmation (Evolution / UltraMsg)'),
-          sw('customer_status', ar ? 'تغيير حالة الطلب' : 'Order status updates'),
-          if (can)
-            BusyButton(
-              label: context.tr('save'),
-              icon: Icons.check_rounded,
-              onPressed: () async {
-                List<String> lines(TextEditingController c) => c.text.split(RegExp(r'[\n,]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-                final body = Map<String, dynamic>.from(n)
-                  ..removeWhere((k, v) => k.startsWith('has_'))
-                  ..['merchant_emails'] = lines(emails)
-                  ..['merchant_numbers'] = lines(numbers);
-                final r = await run(apiOf(context).put('admin/notifications', body));
-                if (r != null) widget.onSaved();
-              },
-            ),
         ],
       ),
     );

@@ -11,6 +11,8 @@ import 'catalog/brands_screen.dart';
 import 'catalog/categories_screen.dart';
 import 'catalog/pages_screen.dart';
 import 'catalog/slider_screen.dart';
+import 'settings/delivery_hours_screen.dart';
+import 'settings/whatsapp_screen.dart';
 import 'marketing/bio_screen.dart';
 import 'marketing/coupons_screen.dart';
 import 'marketing/seo_screen.dart';
@@ -139,8 +141,10 @@ class MoreScreen extends StatelessWidget {
             tile(Icons.power_settings_new_rounded, 'store_status', const StoreStatusScreen(), color: Brand.red),
             tile(Icons.storefront_rounded, 'store_settings', const StoreSettingsScreen()),
             tile(Icons.local_shipping_rounded, 'shipping', const ShippingScreen()),
+            tile(Icons.nightlight_round, 'delivery_hours', const DeliveryHoursScreen(), color: const Color(0xFF6D28D9)),
             tile(Icons.credit_card_rounded, 'payments', const PaymentsScreen()),
             tile(Icons.alternate_email_rounded, 'mail', const MailScreen()),
+            tile(Icons.chat_rounded, 'whatsapp_settings', const WhatsAppScreen(), show: s.can('notifications_manage') || s.can('settings_edit'), color: const Color(0xFF25D366)),
             tile(Icons.notifications_active_rounded, 'notifications', const NotificationsScreen()),
             tile(Icons.shield_rounded, 'security', const SecurityScreen()),
           ]),
