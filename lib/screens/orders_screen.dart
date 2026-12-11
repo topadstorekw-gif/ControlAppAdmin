@@ -16,6 +16,7 @@ import '../widgets/common.dart';
 import 'customers_screen.dart';
 import 'home_shell.dart';
 import 'order_edit_screen.dart';
+import 'shipment.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key});
@@ -191,7 +192,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => StatusSheet(current: data!['status'].toString(), orderId: widget.orderId),
+      builder: (_) => StatusSheet(current: data!['status'].toString(), orderId: widget.orderId, order: data),
+    );
+    if (r != null) _apply(r);
+  }
+
+  Future<void> _editShipment() async {
+    final r = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => ShipmentSheet(order: data!, orderId: widget.orderId),
     );
     if (r != null) _apply(r);
   }
@@ -401,6 +412,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                 ),
               ),
             ),
+            if (o['shipment'] is Map || const ['processing', 'shipped', 'completed'].contains(o['status']) || o['carriers'] is List)
+              ShipmentCard(order: o, onEdit: _editShipment, canEdit: s.can('orders_status')),
             SectionCard(
               title: context.tr('customer'),
               icon: Icons.person_outline_rounded,
@@ -569,10 +582,11 @@ String _kind(String? k, bool ar) => switch (k) {
 };
 
 class StatusSheet extends StatefulWidget {
-  const StatusSheet({super.key, required this.current, required this.orderId});
+  const StatusSheet({super.key, required this.current, required this.orderId, this.order});
 
   final String current;
   final int orderId;
+  final Map<String, dynamic>? order;
 
   @override
   State<StatusSheet> createState() => _StatusSheetState();
@@ -582,6 +596,14 @@ class _StatusSheetState extends State<StatusSheet> {
   late String status;
   final note = TextEditingController();
   bool notify = true;
+  late final ship = ShipmentForm(widget.order?['shipment'] as Map?);
+
+  @override
+  void dispose() {
+    ship.dispose();
+    note.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -613,6 +635,23 @@ class _StatusSheetState extends State<StatusSheet> {
                 ),
             ],
           ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            child: status == 'shipped' && widget.current != 'shipped'
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(context.l.isAr ? 'الشحن ورقم التتبع (اختياري)' : 'Shipping & tracking (optional)', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 10),
+                        ShipmentFields(form: ship, carriers: carriersOf(widget.order), optional: true),
+                      ],
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: note,
@@ -629,7 +668,14 @@ class _StatusSheetState extends State<StatusSheet> {
             onPressed: status == widget.current
                 ? null
                 : () async {
-                    final r = await run(apiOf(context).post('admin/orders/${widget.orderId}/status', {'status': status, 'note': note.text.trim(), 'notify': notify}));
+                    final r = await run(
+                      apiOf(context).post('admin/orders/${widget.orderId}/status', {
+                        'status': status,
+                        'note': note.text.trim(),
+                        'notify': notify,
+                        if (status == 'shipped' && ship.toJson() != null) 'shipment': ship.toJson(),
+                      }),
+                    );
                     if (r != null && context.mounted) Navigator.pop(context, r);
                   },
           ),

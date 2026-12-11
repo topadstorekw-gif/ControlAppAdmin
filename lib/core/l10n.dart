@@ -179,6 +179,7 @@ class L10n {
     'categories': ['الأقسام', 'Categories'],
     'brands': ['العلامات التجارية', 'Brands'],
     'pages_footer': ['الصفحات والفوتر', 'Pages & footer'],
+    'home_slider': ['سلايدر الرئيسية', 'Home slider'],
     'hero_banner': ['البنر الرئيسي', 'Hero banner'],
     'font': ['الخط', 'Font'],
     'theme_mode': ['الوضع', 'Mode'],

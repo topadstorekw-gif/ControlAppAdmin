@@ -593,7 +593,7 @@ class _CouponFormScreenState extends State<CouponFormScreen> {
             avatar: const Icon(Icons.add_rounded, size: 18),
             label: Text(ar ? 'إضافة منتج' : 'Add product'),
             onPressed: () async {
-              final p = await showModalBottomSheet<Map>(context: context, isScrollControlled: true, builder: (_) => const _ProductPicker());
+              final p = await showModalBottomSheet<Map>(context: context, isScrollControlled: true, builder: (_) => const ProductPicker());
               if (p == null) return;
               final id = (p['id'] as num).toInt();
               setState(() {
@@ -607,14 +607,17 @@ class _CouponFormScreenState extends State<CouponFormScreen> {
   }
 }
 
-class _ProductPicker extends StatefulWidget {
-  const _ProductPicker();
+/// اختيار منتج بالبحث (path: مسار البحث في الخادم)
+class ProductPicker extends StatefulWidget {
+  const ProductPicker({super.key, this.path = 'admin/coupons/products'});
+
+  final String path;
 
   @override
-  State<_ProductPicker> createState() => _ProductPickerState();
+  State<ProductPicker> createState() => _ProductPickerState();
 }
 
-class _ProductPickerState extends State<_ProductPicker> {
+class _ProductPickerState extends State<ProductPicker> {
   List<Map> items = [];
   bool loading = true;
 
@@ -627,7 +630,7 @@ class _ProductPickerState extends State<_ProductPicker> {
   Future<void> _load(String q) async {
     setState(() => loading = true);
     try {
-      final r = await apiOf(context).get('admin/coupons/products', {'q': q});
+      final r = await apiOf(context).get(widget.path, {'q': q});
       if (mounted) setState(() => items = (r['products'] as List).cast<Map>());
     } catch (_) {}
     if (mounted) setState(() => loading = false);

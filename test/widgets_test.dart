@@ -189,10 +189,13 @@ void main() {
       final env = TestEnv(role: 'staff');
       await t.pumpWidget(env.wrap(const MoreScreen()));
       await t.pumpAndSettle();
+      expect(find.byIcon(Icons.campaign_rounded), findsNothing);
+      await t.scrollUntilVisible(find.byIcon(Icons.power_settings_new_rounded), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.byIcon(Icons.power_settings_new_rounded), findsOneWidget);
+      // آخر القائمة (النظام): لا نسخ احتياطي ولا تحديث للموظف
+      await t.scrollUntilVisible(find.byIcon(Icons.logout_rounded), 200, scrollable: find.byType(Scrollable).first);
       expect(find.byIcon(Icons.backup_rounded), findsNothing);
       expect(find.byIcon(Icons.system_update_alt_rounded), findsNothing);
-      expect(find.byIcon(Icons.campaign_rounded), findsNothing);
-      expect(find.byIcon(Icons.power_settings_new_rounded), findsOneWidget);
     });
 
     testWidgets('المالك يرى كل الأقسام', (t) async {
