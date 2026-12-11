@@ -22,3 +22,8 @@ message (يدعم {from} و{to}), countries:["KW"] (فارغة = الكل), show
 `GET /api/mobile/admin/slider` ← `{slider:{enabled, autoplay, interval, slides:[…]}, sizes, max, categories, brands, products}`، و `PUT admin/slider` بنفس شكل slider
 (كل شريحة: active, alt, image.desktop.url مطلوبة + tablet/mobile اختيارية من مكتبة الوسائط، link_type none|category|product|brand|url, link_id, link_url, new_tab)،
 و `GET admin/slider/products?q=` للبحث. الحفظ للمالك والمدير. مثل لوحة الويب: public/js/dashboard-slider.js.
+
+## تحديث من المتجر: الشحن ورقم التتبع
+- GET admin/orders/{id} فيه `order.shipment` (نفس شكل تطبيق العملاء + tracking_url_manual) و `order.carriers` [{code, name, auto_url, url}].
+- PUT admin/orders/{id}/shipment `{shipment: {carrier, name? (مطلوب لـ other), number? (مطلوب لغير courier إلا مع url), url?} | null, notify?}`.
+- POST admin/orders/{id}/status يقبل `shipment` بنفس الشكل عند status=shipped. أخطاء التحقق في error.fields (shipment.number ...).
