@@ -32,7 +32,7 @@ jobs:
     name: Build IPA
     needs: test
     if: github.event_name != 'pull_request'
-    runs-on: macos-15
+    runs-on: macos-15-intel # معالج Intel: أجهزة Apple Silicon عليها ضغط في GitHub
     timeout-minutes: 60
     env:
       HAS_SIGNING: ${{ secrets.IOS_P12_BASE64 != '' && secrets.IOS_PROFILE_BASE64 != '' }}
