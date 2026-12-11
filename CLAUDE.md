@@ -17,3 +17,8 @@
 `GET/PUT /api/mobile/admin/settings` فيها حقل جديد `delivery_hours`: `{enabled, from:"23:00", to:"14:00" (بتوقيت الكويت، قد تعبر منتصف الليل),
 message (يدعم {from} و{to}), countries:["KW"] (فارغة = الكل), show_cart, show_checkout}`. الحقل اختياري في PUT، فالتطبيق الحالي لا يتأثر.
 يظهر تنبيه أعلى السلة والدفع في المتجر خلال هذه الفترة فقط. أضف بطاقة في إعدادات الشحن مثل لوحة الويب (#dhCard).
+
+### 6. (اختياري) سلايدر الصفحة الرئيسية في شاشة واجهة المتجر
+`GET /api/mobile/admin/slider` ← `{slider:{enabled, autoplay, interval, slides:[…]}, sizes, max, categories, brands, products}`، و `PUT admin/slider` بنفس شكل slider
+(كل شريحة: active, alt, image.desktop.url مطلوبة + tablet/mobile اختيارية من مكتبة الوسائط، link_type none|category|product|brand|url, link_id, link_url, new_tab)،
+و `GET admin/slider/products?q=` للبحث. الحفظ للمالك والمدير. مثل لوحة الويب: public/js/dashboard-slider.js.
