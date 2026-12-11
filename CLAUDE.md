@@ -34,3 +34,12 @@ message (يدعم {from} و{to}), countries:["KW"] (فارغة = الكل), show
 - GET admin/orders/{id} فيه `order.shipment` (نفس شكل تطبيق العملاء + tracking_url_manual) و `order.carriers` [{code, name, auto_url, url}].
 - PUT admin/orders/{id}/shipment `{shipment: {carrier, name? (مطلوب لـ other), number? (مطلوب لغير courier إلا مع url), url?} | null, notify?}`.
 - POST admin/orders/{id}/status يقبل `shipment` بنفس الشكل عند status=shipped. أخطاء التحقق في error.fields (shipment.number ...).
+
+## مصدر الطلب (متجر matjari 558335e — يحتاج «تحديث الآن» في المتجر)
+- GET admin/orders: كل صف فيه `source` (web|android|ios)، `channel`، `channel_label` (null للتطبيق والمباشر). فلتر جديد `?channel=` يقبل android|ios أو قناة
+  (google, google_ads, tiktok, instagram, snapchat, facebook, whatsapp, x, youtube, bio, referral, direct…). الاستجابة فيها `channels` [{code,label,count}] لآخر 30 يوماً
+  لبناء قائمة الفلتر. `q` يقبل رقم IP.
+- GET admin/orders/{id}: `order.origin` = {platform, platform_label, channel, channel_label, first_channel_label, referrer, utm{source,medium,campaign…}, click, landing,
+  source_at, ip, ip_country, ip_blocked, device (نص عربي جاهز)، device_type, model, in_app, bot, app{version,model,os_version}, lang, ua, other_orders_same_ip,
+  visits{count,first_at,pages,minutes,visitor}}. للموظف (staff) فقط platform/platform_label/channel/channel_label. أي حقل قد يكون null للطلبات القديمة.
+- مقترح: بطاقة «مصدر الطلب وجهاز العميل» في صفحة الطلب + شارة القناة في قائمة الطلبات + فلتر المصدر.
