@@ -19,6 +19,7 @@ import 'home_shell.dart';
 import 'order_edit_screen.dart';
 import 'order_origin.dart';
 import 'pos/sales_screen.dart';
+import 'pos/sell_screen.dart';
 import 'shipment.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -81,20 +82,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.watch<Session>();
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('orders'))),
-      floatingActionButton: s.can('orders_edit')
-          ? FloatingActionButton(
-              heroTag: 'new-order',
-              onPressed: () async {
-                final id = await push<int>(context, const OrderEditScreen());
-                ctl.refresh();
-                if (id != null && context.mounted) push(context, OrderDetailScreen(orderId: id));
-              },
-              child: const Icon(Icons.add_rounded),
-            )
-          : null,
+      // طلب جديد = بيع جديد في نقطة البيع
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('new_order_pos'),
+        heroTag: 'new-order',
+        onPressed: () async {
+          await push(context, const SellScreen());
+          ctl.refresh();
+        },
+        icon: const Icon(Icons.point_of_sale_rounded),
+        label: Text(context.l.isAr ? 'طلب جديد' : 'New order'),
+      ),
       body: Column(
         children: [
           SearchField(

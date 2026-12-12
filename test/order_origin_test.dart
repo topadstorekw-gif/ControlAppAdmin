@@ -1,5 +1,6 @@
 import 'package:control_app_admin/screens/order_origin.dart';
 import 'package:control_app_admin/screens/orders_screen.dart';
+import 'package:control_app_admin/screens/pos/sell_screen.dart';
 import 'package:control_app_admin/widgets/common.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -135,5 +136,28 @@ void main() {
     cf.onChanged('pos');
     await t.pumpAndSettle();
     expect(env.server.requests.last.url.queryParameters['channel'], 'pos');
+  });
+
+  testWidgets('الطلبات: زر طلب جديد يفتح نقطة البيع', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '/api/mobile/admin/orders',
+        (_) => {
+          'orders': [],
+          'page': 1,
+          'pages': 1,
+          'counts': {'all': 0},
+        },
+      )
+      ..on('GET', '/api/mobile/admin/systempos/sell/boot', (_) => {'settings': {}, 'held': 0, 'categories': [], 'brands': []})
+      ..on('GET', '/api/mobile/admin/systempos/sell/products', (_) => {'products': [], 'page': 1, 'pages': 1});
+    await t.pumpWidget(env.wrap(const OrdersScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('new_order_pos')));
+    await t.pumpAndSettle();
+    expect(find.byType(SellScreen), findsOneWidget);
   });
 }
