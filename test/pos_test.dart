@@ -52,6 +52,7 @@ Map<String, dynamic> sellBoot({bool supervisor = true}) => {
 Map<String, dynamic> sale({double due = 0, String status = 'completed'}) => {
   'id': 77,
   'number': 'S-000077',
+  'receipt_url': 'https://shop.test/r/abc',
   'status': status,
   'total': 20.0,
   'paid': 20.0 - due,
@@ -467,6 +468,12 @@ void main() {
     final b = env.server.bodyOf(env.server.calls('POST', '$base/sales/77/pay').single);
     expect(b['method'], 'knet');
     expect(b['amount'], 8.0);
+    // صارت مدفوعة: خيار رسالة «تم الدفع، شكراً لك» مع الفاتورة أو بدونها
+    expect(find.byKey(const Key('thanks_sheet')), findsOneWidget);
+    expect(find.textContaining('شكراً لك'), findsWidgets);
+    expect(find.text('مع الفاتورة'), findsOneWidget);
+    expect(thanksText(name: 'أحمد', amount: 8, number: 'S-1'), contains('تم الدفع بالكامل'));
+    await tap(t, find.byKey(const Key('thanks_skip')));
     expect(find.byKey(const Key('collect_btn')), findsNothing);
   });
 
@@ -573,6 +580,7 @@ void main() {
             'pos': {'count': 4, 'total': 80},
             'sales': [
               {'id': 77, 'number': 'S-77', 'status': 'completed', 'total': 20, 'due': 12.5, 'at': '2026-12-12 10:00:00'},
+              {'id': 78, 'number': 'S-78', 'status': 'completed', 'total': 30, 'due': 0, 'at': '2026-12-11 10:00:00'},
             ],
             'products': [],
           },
@@ -582,10 +590,20 @@ void main() {
       ..on('POST', '$base/customers/9/remind', (_) => {'wa_link': 'https://wa.me/96550001111'});
     await t.pumpWidget(env.wrap(const PosCustomerScreen(id: 9)));
     await t.pumpAndSettle();
-    expect(find.text('S-77'), findsOneWidget);
+    expect(find.text('#S-77'), findsOneWidget);
+    expect(find.text('#S-78'), findsOneWidget);
+    expect(find.text('باقي 12.500 د.ك'), findsOneWidget);
+    expect(find.text('مدفوعة'), findsWidgets);
+    // فلتر غير مدفوعة
+    await tap(t, find.byKey(const Key('choice_due')));
+    expect(find.text('#S-78'), findsNothing);
+    expect(find.text('#S-77'), findsOneWidget);
     await tap(t, find.byKey(const Key('pc_pay')));
     await tap(t, find.byKey(const Key('pc_pay_ok')));
     expect(env.server.bodyOf(env.server.calls('POST', '$base/customers/9/pay').single), {'method': 'cash', 'amount': 12.5});
+    // سداد كامل: رسالة شكر بدون فاتورة
+    expect(find.byKey(const Key('thanks_sheet')), findsOneWidget);
+    expect(find.textContaining('تم الدفع بالكامل'), findsWidgets);
   });
 
   testWidgets('المصروفات: إضافة مصروف مستحق', (t) async {

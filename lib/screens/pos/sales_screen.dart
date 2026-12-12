@@ -575,7 +575,16 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
       ),
     );
     if (ok != true || !mounted) return;
-    _apply(await Pos.run(context, Pos.post(context, 'sales/${widget.id}/pay', {'method': method, 'amount': dbl(amount.text) ?? 0, if (ref.text.trim().isNotEmpty) 'ref': ref.text.trim()})));
+    final paidNow = dbl(amount.text) ?? 0;
+    final r = await Pos.run(context, Pos.post(context, 'sales/${widget.id}/pay', {'method': method, 'amount': paidNow, if (ref.text.trim().isNotEmpty) 'ref': ref.text.trim()}));
+    _apply(r);
+    if (r == null || !mounted) return;
+    // صارت الفاتورة مدفوعة: رسالة «تم الدفع، شكراً لك» مع الفاتورة أو بدونها
+    final s = r['sale'] is Map ? mapOf(r['sale']) : sale;
+    if (r['sale'] is Map && n(s['due']) <= 0.0005) {
+      final c = mapOf(s['customer']);
+      await paidThanksSheet(context, phone: c['phone']?.toString(), name: c['name']?.toString(), amount: paidNow, number: s['number']?.toString(), receiptUrl: s['receipt_url']?.toString());
+    }
   }
 
   Future<void> _void() async {

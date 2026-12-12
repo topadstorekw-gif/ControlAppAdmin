@@ -168,6 +168,62 @@ class PosCustomerScreen extends StatefulWidget {
 }
 
 class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
+  String inv = ''; // '' الكل، due غير مدفوعة، paid مدفوعة
+
+  static bool _isDue(Map s) => s['status'] != 'void' && n(s['due']) > 0.0005;
+
+  /// الفواتير: فلتر الكل/غير مدفوعة/مدفوعة + بطاقة لكل فاتورة بحالتها
+  Widget _invoices(List<Map<String, dynamic>> sales) {
+    final dueList = sales.where(_isDue).toList();
+    final paidList = sales.where((s) => s['status'] != 'void' && !_isDue(s)).toList();
+    final shown = inv == 'due' ? dueList : (inv == 'paid' ? paidList : sales);
+    return SectionCard(
+      title: 'الفواتير (${sales.length})',
+      icon: Icons.receipt_long_rounded,
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+      trailing: TextButton(
+        onPressed: () => push(context, SalesScreen(customerId: widget.id)),
+        child: const Text('الكل'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: _InvStat('غير مدفوعة', dueList.length, money(dueList.fold<num>(0, (a, s) => a + n(s['due']))), Brand.red)),
+              const SizedBox(width: 8),
+              Expanded(child: _InvStat('مدفوعة', paidList.length, money(paidList.fold<num>(0, (a, s) => a + n(s['total']))), Brand.green)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Choice<String>(
+            options: [('', 'الكل ${sales.length}', null), ('due', 'غير مدفوعة ${dueList.length}', Icons.hourglass_bottom_rounded), ('paid', 'مدفوعة ${paidList.length}', Icons.check_circle_rounded)],
+            value: inv,
+            onChanged: (v) => setState(() => inv = v),
+          ),
+          const SizedBox(height: 10),
+          if (shown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'لا توجد فواتير هنا',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+          for (final s in shown.take(30))
+            _InvCard(
+              s,
+              onTap: () async {
+                await push(context, SaleDetailScreen(id: n(s['id']).toInt()));
+                reload();
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Future<Map<String, dynamic>> fetch() => Pos.get(context, 'customers/${widget.id}');
 
@@ -235,24 +291,7 @@ class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
                 ],
               ),
             ),
-            if (sales.isNotEmpty)
-              SectionCard(
-                title: 'آخر الفواتير',
-                icon: Icons.receipt_long_rounded,
-                padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-                child: Column(
-                  children: [
-                    for (final s in sales.take(15))
-                      Line(
-                        '${s['number']}',
-                        sub: '${Fmt.date(s['at'])}${s['status'] == 'void' ? ' · ملغاة' : ''}${n(s['due']) > 0 ? ' · باقي ${moneyShort(s['due'])}' : ''}',
-                        amount: money(s['total']),
-                        amountColor: s['status'] == 'void' ? Brand.red : null,
-                        onTap: () => push(context, SaleDetailScreen(id: n(s['id']).toInt())),
-                      ),
-                  ],
-                ),
-              ),
+            if (sales.isNotEmpty) _invoices(sales),
             if (products.isNotEmpty)
               SectionCard(
                 title: 'ماذا اشترى',
@@ -291,7 +330,14 @@ class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
       ),
     );
     if (ok != true || !mounted) return;
-    if (await Pos.run(context, Pos.post(context, 'customers/${widget.id}/pay', {'method': method, 'amount': dbl(amount.text) ?? 0})) != null) reload();
+    final paidNow = dbl(amount.text) ?? 0;
+    final before = n(c['due']);
+    final phone = c['phone']?.toString(), name = c['name']?.toString();
+    if (await Pos.run(context, Pos.post(context, 'customers/${widget.id}/pay', {'method': method, 'amount': paidNow})) == null || !mounted) return;
+    reload();
+    // سداد كامل الآجل: رسالة «تم الدفع، شكراً لك»
+    final left = before - paidNow;
+    await paidThanksSheet(context, phone: phone, name: name, amount: paidNow, fullyPaid: left <= 0.0005, left: left < 0 ? 0 : left);
   }
 
   Future<void> _remind() async {
@@ -306,6 +352,113 @@ class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
 }
 
 /// كشف حساب (عميل أو مورد): rows[{date, label/title, debit, credit, balance}]
+class _InvStat extends StatelessWidget {
+  const _InvStat(this.label, this.count, this.amount, this.color);
+
+  final String label;
+  final int count;
+  final String amount;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .08),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: color.withValues(alpha: .3)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$label ($count)',
+          style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12.5),
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            amount,
+            style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 16),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// بطاقة فاتورة في صفحة العميل: الرقم والتاريخ والمبلغ وحالة الدفع
+class _InvCard extends StatelessWidget {
+  const _InvCard(this.s, {required this.onTap});
+
+  final Map<String, dynamic> s;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final voided = s['status'] == 'void';
+    final due = n(s['due']);
+    final isDue = !voided && due > 0.0005;
+    final color = voided ? Theme.of(context).colorScheme.outline : (isDue ? Brand.red : Brand.green);
+    final label = voided ? 'ملغاة' : (isDue ? (due < n(s['total']) - 0.0005 ? 'باقي ${money(due)}' : 'غير مدفوعة') : 'مدفوعة');
+    return Card(
+      key: Key('inv_${s['id']}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 5, color: color),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: Row(
+                    children: [
+                      Icon(voided ? Icons.block_rounded : (isDue ? Icons.hourglass_bottom_rounded : Icons.check_circle_rounded), color: color),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('#${s['number']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                            Text(Fmt.date(s['at']), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            money(s['total']),
+                            style: TextStyle(fontWeight: FontWeight.w900, decoration: voided ? TextDecoration.lineThrough : null),
+                          ),
+                          Container(
+                            margin: const EdgeInsets.only(top: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(color: color.withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
+                            child: Text(
+                              label,
+                              style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class StatementScreen extends StatefulWidget {
   const StatementScreen({super.key, required this.path, required this.title, this.rowsKey = 'rows'});
 

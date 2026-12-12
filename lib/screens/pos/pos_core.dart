@@ -678,3 +678,66 @@ Future<void> salePdf(BuildContext context, int id, String number, {bool print = 
   if (paper == null || !context.mounted) return;
   await Pos.pdf(context, 'sales/$id/pdf', '$number${paper == 'a4' ? '-A4' : ''}.pdf', print: print, query: paper == 'a4' ? {'paper': 'a4'} : {'paper': '80'});
 }
+
+/// نص رسالة «تم الدفع، شكراً لك» للعميل (قابل للتعديل قبل الإرسال)
+String thanksText({String? name, required num amount, String? number, bool fullyPaid = true, num left = 0}) {
+  final hi = (name ?? '').trim().isEmpty ? 'مرحباً،' : 'مرحباً ${name!.trim()}،';
+  final what = number == null || number.isEmpty ? '' : ' للفاتورة رقم $number';
+  final rest = fullyPaid ? 'تم الدفع بالكامل ✅' : 'المتبقي عليك ${money(left)}';
+  return '$hi\nتم استلام دفعتك بمبلغ ${money(amount)}$what.\n$rest\nشكراً لك 🌹';
+}
+
+/// بعد التحصيل: إرسال رسالة «تم الدفع، شكراً لك» على واتساب — مع رابط الفاتورة (80mm/A4) أو بدونها
+Future<void> paidThanksSheet(BuildContext context, {String? phone, String? name, required num amount, String? number, String? receiptUrl, bool fullyPaid = true, num left = 0}) async {
+  var to = phone ?? '';
+  var withInvoice = receiptUrl != null;
+  var paper = '80';
+  final text = TextEditingController(
+    text: thanksText(name: name, amount: amount, number: number, fullyPaid: fullyPaid, left: left),
+  );
+  final ok = await sheet<bool>(
+    context,
+    title: fullyPaid ? 'تم التحصيل ✓ — مدفوعة بالكامل' : 'تم التحصيل ✓',
+    builder: (c, set) => Column(
+      key: const Key('thanks_sheet'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('إرسال رسالة للعميل على واتساب', style: TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 10),
+        Field(text, 'الرسالة', lines: 5),
+        if (receiptUrl != null) ...[
+          Choice<bool>(
+            options: const [(true, 'مع الفاتورة', Icons.receipt_long_rounded), (false, 'بدون الفاتورة', Icons.chat_bubble_outline_rounded)],
+            value: withInvoice,
+            onChanged: (v) => set(() => withInvoice = v),
+          ),
+          const SizedBox(height: 10),
+          if (withInvoice) ...[PaperChoice(value: paper, onChanged: (v) => set(() => paper = v)), const SizedBox(height: 10)],
+        ],
+        PhoneInput(initial: to, fieldKey: const Key('thanks_phone'), label: 'جوال العميل', onChanged: (v) => to = v),
+        FilledButton.icon(
+          key: const Key('thanks_send'),
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1DA851), foregroundColor: Colors.white, minimumSize: const Size.fromHeight(48)),
+          onPressed: () {
+            if (to.isEmpty) {
+              toast('اكتب رقم جوال العميل.', error: true);
+              return;
+            }
+            Navigator.pop(c, true);
+          },
+          icon: const Icon(Icons.send_rounded),
+          label: const Text('إرسال على واتساب'),
+        ),
+        TextButton(key: const Key('thanks_skip'), onPressed: () => Navigator.pop(c, false), child: const Text('لا، شكراً')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  var msg = text.text.trim();
+  if (withInvoice && receiptUrl != null) {
+    final u = Uri.parse(receiptUrl);
+    final link = paper == 'a4' ? u.replace(queryParameters: {...u.queryParameters, 'paper': 'a4'}).toString() : receiptUrl;
+    msg = '$msg\n\nالفاتورة: $link';
+  }
+  await Pos.open('https://wa.me/$to?text=${Uri.encodeComponent(msg)}');
+}
