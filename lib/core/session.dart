@@ -159,6 +159,8 @@ class Session extends ChangeNotifier {
 
   Future<void> _clear() async {
     api.token = null;
+    api.extraHeaders.clear(); // جلسة الكاشير (X-POS-User) تنتهي مع الخروج
+
     admin = null;
     permissions = {};
     await storage.writeSecret('token', null);

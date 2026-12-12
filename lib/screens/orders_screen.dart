@@ -351,6 +351,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
             sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
           ),
         );
+        // لا نترك نسخة الفاتورة (بيانات العميل) في الجهاز بعد المشاركة
+        if (await file.exists()) await file.delete();
       }
     } on ApiException catch (e) {
       toast('$failed\n${e.message}', error: true);

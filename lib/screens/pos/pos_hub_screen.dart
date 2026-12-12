@@ -213,19 +213,28 @@ class _PosHubScreenState extends State<PosHubScreen> with Loader {
 /// بطاقة «المحل اليوم» في الرئيسية (المالك والمدير): مبيعات وربح اليوم + زر بيع جديد
 /// تختفي بصمت إذا نقطة البيع غير مفعّلة أو تحتاج «تحديث الآن» أو رمز كاشير
 class PosDashCard extends StatefulWidget {
-  const PosDashCard({super.key});
+  const PosDashCard({super.key, this.data});
+
+  /// بيانات reports/today إن جلبتها الرئيسية (بدون طلب مكرر)
+  final Map<String, dynamic>? data;
 
   @override
   State<PosDashCard> createState() => _PosDashCardState();
 }
 
 class _PosDashCardState extends State<PosDashCard> {
-  Map<String, dynamic>? d;
+  late Map<String, dynamic>? d = widget.data;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (d == null) _load();
+  }
+
+  @override
+  void didUpdateWidget(PosDashCard old) {
+    super.didUpdateWidget(old);
+    if (widget.data != null && widget.data != old.data) d = widget.data;
   }
 
   Future<void> _load() async {

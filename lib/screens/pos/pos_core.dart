@@ -97,6 +97,7 @@ class Pos {
           sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
         ),
       );
+      if (await file.exists()) await file.delete();
     } on ApiException catch (e) {
       toast(e.message, error: true);
     } catch (e) {

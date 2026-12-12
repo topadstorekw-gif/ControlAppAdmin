@@ -116,8 +116,10 @@ void main() {
       )
       ..on('POST', '/api/mobile/auth/logout', (_) => {'ok': true});
     await session.login(url: 'https://shop.test', gate: '', login: 'a', password: 'b');
+    session.api.extraHeaders['X-POS-User'] = 'cashier';
     await session.logout();
     expect(session.signedIn, false);
+    expect(session.api.extraHeaders, isEmpty);
     expect(storage.secrets['token'], isNull);
     expect(server.calls('POST', '/api/mobile/auth/logout').single.headers['Authorization'], 'Bearer T');
   });

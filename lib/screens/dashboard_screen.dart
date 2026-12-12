@@ -41,6 +41,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
     if (t['pos'] == null) {
       try {
         final p = await api.get('admin/systempos/reports/today');
+        r['pos_today'] = p; // لبطاقة المحل بدون طلب ثانٍ
         final pos = (p['today'] is Map ? p['today']['pos'] : null) as Map?;
         if (pos != null) {
           final ps = ((pos['revenue'] as num?) ?? 0).toDouble(), pc = ((pos['count'] as num?) ?? 0).toInt();
@@ -84,7 +85,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
             ),
             FadeSlideIn(index: 1, child: _NewSaleCard(onDone: reload)),
             FadeSlideIn(index: 2, child: _attention(counts)),
-            if (s.role == 'owner' || s.role == 'manager') const PosDashCard(),
+            if (s.role == 'owner' || s.role == 'manager') PosDashCard(data: d['pos_today'] is Map ? Map<String, dynamic>.from(d['pos_today'] as Map) : null),
             FadeSlideIn(
               index: 3,
               child: Padding(
