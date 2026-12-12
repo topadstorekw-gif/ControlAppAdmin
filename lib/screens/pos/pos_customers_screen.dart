@@ -70,11 +70,33 @@ class _PosCustomersScreenState extends State<PosCustomersScreen> {
             builder: (context, _) => PagedList(
               controller: ctl,
               emptyIcon: Icons.people_outline_rounded,
-              header: n(ctl.meta['due_total']) > 0
-                  ? StatGrid([
-                      StatBox('عدد العملاء', '${ctl.meta['total'] ?? 0}', icon: Icons.people_rounded, color: Brand.teal),
-                      StatBox('إجمالي الآجل', money(ctl.meta['due_total']), icon: Icons.schedule_rounded, color: Brand.red),
-                    ])
+              header: n(ctl.meta['due_total']) > 0 || n(ctl.meta['no_customer_due']) > 0
+                  ? Column(
+                      children: [
+                        if (n(ctl.meta['due_total']) > 0)
+                          StatGrid([
+                            StatBox('عدد العملاء', '${ctl.meta['total'] ?? 0}', icon: Icons.people_rounded, color: Brand.teal),
+                            StatBox('إجمالي الآجل', money(ctl.meta['due_total']), icon: Icons.schedule_rounded, color: Brand.red),
+                          ]),
+                        // فواتير غير مدفوعة بيعت بدون اختيار عميل: لا تظهر تحت أي عميل
+                        if (due && n(ctl.meta['no_customer_due']) > 0)
+                          Card(
+                            key: const Key('no_customer_due'),
+                            margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                            color: Brand.red.withValues(alpha: .07),
+                            child: ListTile(
+                              leading: const Icon(Icons.receipt_long_rounded, color: Brand.red),
+                              title: const Text('فواتير مستحقة بدون عميل', style: TextStyle(fontWeight: FontWeight.w700)),
+                              subtitle: const Text('اضغط لعرض كل الفواتير غير المدفوعة'),
+                              trailing: Text(
+                                money(ctl.meta['no_customer_due']),
+                                style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w800),
+                              ),
+                              onTap: () => push(context, const SalesScreen(filter: 'due')),
+                            ),
+                          ),
+                      ],
+                    )
                   : null,
               itemBuilder: (context, c) => Card(
                 margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -111,7 +133,7 @@ class _PosCustomersScreenState extends State<PosCustomersScreen> {
 
 /// إضافة/تعديل عميل محل: POST customers {phone, name, email, address, notes}
 Future<Map<String, dynamic>?> editPosCustomer(BuildContext context, Map<String, dynamic>? c) async {
-  final phone = TextEditingController(text: c?['phone']?.toString() ?? '');
+  var phone = c?['phone']?.toString() ?? '';
   final name = TextEditingController(text: c?['name']?.toString() ?? '');
   final email = TextEditingController(text: c?['email']?.toString() ?? '');
   final address = TextEditingController(text: c?['address']?.toString() ?? '');
@@ -122,7 +144,7 @@ Future<Map<String, dynamic>?> editPosCustomer(BuildContext context, Map<String, 
     builder: (ctx, set) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Field(phone, 'رقم الجوال', phone: true, hint: '8 أرقام للكويت'),
+        PhoneInput(initial: phone, fieldKey: const Key('pc_phone'), onChanged: (v) => phone = v),
         Field(name, 'الاسم'),
         Field(email, 'البريد (اختياري)'),
         Field(address, 'العنوان', lines: 2),
@@ -132,10 +154,7 @@ Future<Map<String, dynamic>?> editPosCustomer(BuildContext context, Map<String, 
     ),
   );
   if (ok != true || !context.mounted) return null;
-  final r = await Pos.run(
-    context,
-    Pos.post(context, 'customers', {'phone': phone.text.trim(), 'name': name.text.trim(), 'email': email.text.trim(), 'address': address.text.trim(), 'notes': notes.text.trim()}),
-  );
+  final r = await Pos.run(context, Pos.post(context, 'customers', {'phone': phone, 'name': name.text.trim(), 'email': email.text.trim(), 'address': address.text.trim(), 'notes': notes.text.trim()}));
   return r == null ? null : mapOf(r['customer']);
 }
 

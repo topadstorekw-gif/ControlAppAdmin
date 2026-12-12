@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/api_client.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/nav.dart';
@@ -16,7 +17,7 @@ import 'orders_screen.dart';
 import 'pos/pos_hub_screen.dart';
 import 'products_screen.dart';
 import 'reviews_screen.dart';
-import 'settings/store_status_screen.dart';
+import 'pos/sell_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key, required this.onOpenTab});
@@ -32,7 +33,27 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
   int _seen = 0;
 
   @override
-  Future<Map<String, dynamic>> fetch() => apiOf(context).get('dashboard', {'days': days});
+  Future<Map<String, dynamic>> fetch() async {
+    final api = apiOf(context);
+    final r = await api.get('dashboard', {'days': days});
+    // مبيعات اليوم = المتجر + المحل (نقطة البيع)، إلا إذا جمعها الخادم مسبقاً
+    final t = Map<String, dynamic>.from((r['today'] ?? {}) as Map);
+    if (t['pos'] == null) {
+      try {
+        final p = await api.get('admin/systempos/reports/today');
+        final pos = (p['today'] is Map ? p['today']['pos'] : null) as Map?;
+        if (pos != null) {
+          final ps = ((pos['revenue'] as num?) ?? 0).toDouble(), pc = ((pos['count'] as num?) ?? 0).toInt();
+          t['store'] = {'sales': t['sales'], 'orders': t['orders']};
+          t['pos'] = {'sales': ps, 'orders': pc};
+          t['sales'] = ((t['sales'] as num?) ?? 0) + ps;
+          t['orders'] = ((t['orders'] as num?) ?? 0) + pc;
+          r['today'] = t;
+        }
+      } on ApiException catch (_) {}
+    }
+    return r;
+  }
 
   @override
   void didChangeDependencies() {
@@ -55,17 +76,13 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
       ),
       body: body((d) {
         final counts = Map<String, dynamic>.from((d['counts'] ?? {}) as Map);
-        final st = Map<String, dynamic>.from((d['store_status'] ?? {}) as Map);
         return ListView(
           padding: const EdgeInsets.only(top: 4, bottom: 28),
           children: [
             FadeSlideIn(
               child: _TodayCard(today: Map<String, dynamic>.from((d['today'] ?? {}) as Map), name: s.admin?['name']?.toString() ?? ''),
             ),
-            FadeSlideIn(
-              index: 1,
-              child: _StoreStatusCard(status: st, canEdit: s.can('store_status_edit'), onChanged: reload),
-            ),
+            FadeSlideIn(index: 1, child: _NewSaleCard(onDone: reload)),
             FadeSlideIn(index: 2, child: _attention(counts)),
             if (s.role == 'owner' || s.role == 'manager') const PosDashCard(),
             FadeSlideIn(
@@ -325,32 +342,49 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
   }
 }
 
-class _StoreStatusCard extends StatelessWidget {
-  const _StoreStatusCard({required this.status, required this.canEdit, required this.onChanged});
+/// زر «بيع جديد» (نقطة البيع) مكان حالة المتجر — حالة المتجر في «المزيد»
+class _NewSaleCard extends StatelessWidget {
+  const _NewSaleCard({required this.onDone});
 
-  final Map<String, dynamic> status;
-  final bool canEdit;
-  final VoidCallback onChanged;
+  final VoidCallback onDone;
 
   @override
   Widget build(BuildContext context) {
-    final open = status['site_enabled'] != false;
-    final buying = status['purchase_enabled'] != false;
-    final color = !open ? Brand.red : (!buying ? Brand.amber : Brand.green);
-    final label = !open ? context.tr('store_closed') : (!buying ? context.tr('purchase_off') : context.tr('store_open'));
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: ListTile(
-        key: const Key('store_status_card'),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        leading: _PulseDot(color: color),
-        title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text(context.tr('store_status')),
-        trailing: const Icon(Icons.chevron_right_rounded),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Pressable(
         onTap: () async {
-          await push(context, const StoreStatusScreen());
-          onChanged();
+          await push(context, const SellScreen());
+          onDone();
         },
+        child: Container(
+          key: const Key('dash_new_sale'),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          decoration: BoxDecoration(
+            gradient: Brand.accent,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [BoxShadow(color: Brand.yellow.withValues(alpha: .35), blurRadius: 16, offset: const Offset(0, 6))],
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.point_of_sale_rounded, size: 34, color: Brand.navy),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'بيع جديد',
+                      style: TextStyle(color: Brand.navy, fontSize: 18, fontWeight: FontWeight.w800),
+                    ),
+                    Text('نقطة البيع في المحل', style: TextStyle(color: Brand.navy2, fontSize: 12.5)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Brand.navy),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -412,6 +446,14 @@ class _TodayCard extends StatelessWidget {
                                 style: const TextStyle(color: Brand.navy, fontSize: 28, fontWeight: FontWeight.w800),
                               ),
                             ),
+                            if (today['pos'] is Map)
+                              Text(
+                                ar
+                                    ? 'المتجر ${Fmt.money(today['store']?['sales'] as num?, ar: ar)} · المحل ${Fmt.money(today['pos']['sales'] as num?, ar: ar)}'
+                                    : 'Store ${Fmt.money(today['store']?['sales'] as num?, ar: ar)} · Shop ${Fmt.money(today['pos']['sales'] as num?, ar: ar)}',
+                                key: const Key('today_split'),
+                                style: const TextStyle(color: Color(0xFF0F5E66), fontSize: 11.5, fontWeight: FontWeight.w600),
+                              ),
                           ],
                         ),
                       ),
@@ -532,52 +574,6 @@ class _Blob extends StatelessWidget {
 }
 
 /// نقطة حالة المتجر تنبض بهدوء
-class _PulseDot extends StatefulWidget {
-  const _PulseDot({required this.color});
-
-  final Color color;
-
-  @override
-  State<_PulseDot> createState() => _PulseDotState();
-}
-
-class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 28,
-    height: 28,
-    child: AnimatedBuilder(
-      animation: _c,
-      builder: (_, _) => Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 12 + 16 * _c.value,
-            height: 12 + 16 * _c.value,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: widget.color.withValues(alpha: .35 * (1 - _c.value)),
-            ),
-          ),
-          Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 class _SalesChart extends StatelessWidget {
   const _SalesChart({required this.series, required this.previous});
 

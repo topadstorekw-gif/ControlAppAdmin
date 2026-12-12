@@ -10,16 +10,19 @@ import 'pos_core.dart';
 
 /// فواتير المحل: فلاتر (الكل، مدفوعة، مستحقة، عند الاستلام، ملغاة)، ربح كل فاتورة، تحديد/تحديد الكل بالمجموع
 class SalesScreen extends StatefulWidget {
-  const SalesScreen({super.key, this.customerId});
+  const SalesScreen({super.key, this.customerId, this.filter = ''});
 
   final int? customerId;
+
+  /// فلتر البداية: paid | due | cod | void
+  final String filter;
 
   @override
   State<SalesScreen> createState() => _SalesScreenState();
 }
 
 class _SalesScreenState extends State<SalesScreen> {
-  String filter = '';
+  late String filter = widget.filter;
   String q = '';
   final selected = <int>{};
   late final ctl = PagedController(
@@ -273,12 +276,12 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
       appBar: AppBar(
         title: Text(s['number']?.toString() ?? 'الفاتورة'),
         actions: [
-          if (data != null) IconButton(tooltip: 'طباعة', onPressed: () => Pos.pdf(context, 'sales/${widget.id}/pdf', '${s['number']}.pdf', print: true), icon: const Icon(Icons.print_rounded)),
+          if (data != null) IconButton(tooltip: 'طباعة', onPressed: () => salePdf(context, widget.id, '${s['number']}', print: true), icon: const Icon(Icons.print_rounded)),
           if (data != null)
             PopupMenuButton<String>(
               key: const Key('sale_menu'),
               onSelected: (v) => switch (v) {
-                'share' => Pos.pdf(context, 'sales/${widget.id}/pdf', '${s['number']}.pdf'),
+                'share' => salePdf(context, widget.id, '${s['number']}'),
                 'wa' => _whatsapp(),
                 'return' => _return(),
                 'void' => _void(),
@@ -306,63 +309,220 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
         final pays = listOf(s['payments']);
         final c = mapOf(s['customer']);
         final v = mapOf(s['void']);
+        final total = n(s['total']).toDouble();
+        final paidAmt = n(s['paid']).toDouble();
+        final progress = total <= 0 ? 1.0 : (paidAmt / total).clamp(0.0, 1.0);
+        final stColor = voided ? Brand.red : (due > 0 ? Brand.amber : Brand.green);
+        final stText = voided ? 'ملغاة' : (due > 0 ? 'مستحقة على العميل' : 'مدفوعة بالكامل');
+        final cs = Theme.of(context).colorScheme;
         return ListView(
-          padding: const EdgeInsets.only(top: 12, bottom: 40),
+          padding: const EdgeInsets.only(top: 8, bottom: 40),
           children: [
-            SectionCard(
+            // رأس الفاتورة
+            Container(
+              key: const Key('sale_hero'),
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              decoration: BoxDecoration(
+                gradient: Brand.header,
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [BoxShadow(color: Brand.teal.withValues(alpha: .2), blurRadius: 20, offset: const Offset(0, 8))],
+              ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Expanded(
-                        child: Text(money(s['total']), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
+                        child: const Icon(Icons.receipt_long_rounded, color: Brand.navy),
                       ),
-                      if (voided) const StatusChip('cancelled', label: 'ملغاة') else if (due > 0) const StatusChip('pending', label: 'مستحقة') else const StatusChip('paid', label: 'مدفوعة'),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'فاتورة بيع',
+                              style: TextStyle(color: Brand.navy2, fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                            Text(
+                              '#${s['number'] ?? ''}',
+                              style: const TextStyle(color: Brand.navy, fontSize: 17, fontWeight: FontWeight.w900),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(color: stColor, borderRadius: BorderRadius.circular(20)),
+                        child: Text(
+                          stText,
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800),
+                        ),
+                      ),
                     ],
                   ),
-                  KV('التاريخ', Fmt.date(s['completed_at'] ?? s['created_at'])),
-                  KV('الكاشير', '${s['cashier'] ?? '—'}'),
-                  if (c.isNotEmpty) KV('العميل', [c['name'], c['phone']].where((e) => e != null && e.toString().isNotEmpty).join(' · ')),
-                  if ((c['address'] ?? '').toString().isNotEmpty) KV('العنوان', c['address'].toString()),
-                  if ((s['note'] ?? '').toString().isNotEmpty) KV('ملاحظة', s['note'].toString()),
-                  if (voided) KV('سبب الإلغاء', '${v['reason'] ?? ''} (${v['by'] ?? ''})', valueColor: Brand.red),
+                  const SizedBox(height: 14),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      money(total),
+                      style: const TextStyle(color: Brand.navy, fontSize: 32, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [Fmt.date(s['completed_at'] ?? s['created_at']), if (s['cashier'] != null) 'الكاشير: ${s['cashier']}'].join('  ·  '),
+                    style: const TextStyle(color: Brand.navy2, fontSize: 12.5),
+                  ),
+                  if (!voided) ...[
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(value: progress, minHeight: 8, backgroundColor: Colors.white.withValues(alpha: .5), color: due > 0 ? Brand.amber : Brand.green),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'المدفوع ${money(paidAmt)}',
+                            style: const TextStyle(color: Brand.navy, fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (due > 0)
+                          Text(
+                            'المتبقي ${money(due)}',
+                            style: const TextStyle(color: Brand.red, fontSize: 12.5, fontWeight: FontWeight.w800),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
-            if (due > 0 && !voided)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                child: FilledButton.icon(
-                  key: const Key('collect_btn'),
-                  style: FilledButton.styleFrom(backgroundColor: Brand.green, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(50)),
-                  onPressed: _collect,
-                  icon: const Icon(Icons.payments_rounded),
-                  label: Text('تحصيل ${money(due)}'),
+            // أزرار سريعة
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(
+                children: [
+                  _QuickAction(key: const Key('qa_print'), icon: Icons.print_rounded, label: 'طباعة', color: Brand.navy2, onTap: () => salePdf(context, widget.id, '${s['number']}', print: true)),
+                  _QuickAction(key: const Key('qa_wa'), icon: Icons.chat_rounded, label: 'واتساب', color: const Color(0xFF1DA851), onTap: _whatsapp),
+                  _QuickAction(key: const Key('qa_share'), icon: Icons.ios_share_rounded, label: 'مشاركة', color: Brand.teal, onTap: () => salePdf(context, widget.id, '${s['number']}')),
+                  if (due > 0 && !voided)
+                    _QuickAction(key: const Key('collect_btn'), icon: Icons.payments_rounded, label: 'تحصيل', color: Brand.green, onTap: _collect)
+                  else if (!voided)
+                    _QuickAction(key: const Key('qa_return'), icon: Icons.assignment_return_rounded, label: 'مرتجع', color: Brand.amber, onTap: _return),
+                ],
+              ),
+            ),
+            if (voided)
+              SectionCard(
+                title: 'الفاتورة ملغاة',
+                icon: Icons.block_rounded,
+                child: Text(
+                  '${v['reason'] ?? ''}${v['by'] != null ? ' — ${v['by']}' : ''}',
+                  style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w700),
                 ),
               ),
+            // العميل
+            if (c.isNotEmpty)
+              SectionCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: Brand.teal.withValues(alpha: .15),
+                      child: Text(
+                        (c['name'] ?? '؟').toString().trim().isEmpty ? '؟' : c['name'].toString().trim().characters.first,
+                        style: const TextStyle(color: Brand.teal, fontSize: 20, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${c['name'] ?? 'عميل'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+                          if ((c['phone'] ?? '').toString().isNotEmpty)
+                            Text(
+                              '+${c['phone']}',
+                              textDirection: TextDirection.ltr,
+                              style: TextStyle(color: cs.outline, fontWeight: FontWeight.w600),
+                            ),
+                          if ((c['address'] ?? '').toString().isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.location_on_outlined, size: 16, color: cs.outline),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(c['address'].toString(), style: TextStyle(fontSize: 12.5, color: cs.outline)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if ((c['phone'] ?? '').toString().isNotEmpty) IconButton.filledTonal(onPressed: () => Pos.open('tel:+${c['phone']}'), icon: const Icon(Icons.call_rounded)),
+                  ],
+                ),
+              ),
+            // المنتجات والمجاميع بشكل الإيصال
             SectionCard(
-              title: 'المنتجات',
-              icon: Icons.inventory_2_rounded,
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
-              child: Column(children: [for (final i in items) _ItemRow(i)]),
-            ),
-            SectionCard(
+              title: 'المنتجات (${items.length})',
+              icon: Icons.shopping_bag_outlined,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  for (var k = 0; k < items.length; k++) ...[if (k > 0) const _Dashed(), _ItemRow(items[k])],
+                  const _Dashed(),
                   KV('المجموع', money(s['subtotal'])),
                   if (n(s['discount']) > 0) KV('الخصم', '- ${money(s['discount'])}', valueColor: Brand.green),
                   if ((s['discount_reason'] ?? '').toString().isNotEmpty) KV('سبب الخصم', s['discount_reason'].toString()),
                   if (n(s['rounding']) != 0) KV('التقريب', money(s['rounding'])),
-                  KV('الإجمالي', money(s['total']), bold: true),
-                  KV('المدفوع', money(s['paid'])),
+                  Container(
+                    margin: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(color: Brand.yellow.withValues(alpha: .22), borderRadius: BorderRadius.circular(14)),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        ),
+                        Text(money(total), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+                      ],
+                    ),
+                  ),
+                  KV('المدفوع', money(paidAmt)),
                   if (n(s['change']) > 0) KV('الباقي للعميل', money(s['change'])),
                   if (n(s['refunded']) > 0) KV('المرتجع', money(s['refunded']), valueColor: Brand.red),
                   if (due > 0) KV('المستحق', money(due), valueColor: Brand.red, bold: true),
                   if (n(s['saved']) > 0) KV('وفّر العميل', money(s['saved']), valueColor: Brand.green),
-                  if (s['profit'] != null) ...[const Divider(), KV('التكلفة', money(s['cost'])), KV('الربح', money(s['profit']), valueColor: Brand.green, bold: true)],
+                  if ((s['note'] ?? '').toString().isNotEmpty) KV('ملاحظة', s['note'].toString()),
                 ],
               ),
             ),
+            if (s['profit'] != null)
+              SectionCard(
+                title: 'الربح',
+                icon: Icons.trending_up_rounded,
+                child: Row(
+                  children: [
+                    Expanded(child: StatBox('التكلفة', money(s['cost']), color: Brand.slate)),
+                    const SizedBox(width: 8),
+                    Expanded(child: StatBox('الربح', money(s['profit']), color: Brand.green)),
+                  ],
+                ),
+              ),
             if (pays.isNotEmpty)
               SectionCard(
                 title: 'الدفعات',
@@ -373,7 +533,10 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
                     for (final p in pays)
                       Line(
                         p['method_label']?.toString() ?? Pos.method(p['method']),
-                        leading: Icon(Pos.methodIcon(p['method'].toString()), color: Brand.teal),
+                        leading: CircleAvatar(
+                          backgroundColor: (p['kind'] == 'refund' ? Brand.red : Brand.teal).withValues(alpha: .12),
+                          child: Icon(Pos.methodIcon(p['method'].toString()), color: p['kind'] == 'refund' ? Brand.red : Brand.teal, size: 20),
+                        ),
                         sub: [Fmt.date(p['at']), p['cashier'], if ((p['ref'] ?? '').toString().isNotEmpty) '#${p['ref']}', if (p['kind'] == 'refund') 'مرتجع'].whereType<Object>().join(' · '),
                         amount: money(p['amount']),
                         amountColor: p['kind'] == 'refund' ? Brand.red : null,
@@ -428,28 +591,25 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
   }
 
   Future<void> _whatsapp() async {
-    final phone = TextEditingController(text: mapOf(sale['customer'])['phone']?.toString() ?? '');
-    var pdf = true;
+    var phone = (mapOf(sale['customer'])['phone'] ?? '').toString();
+    var paper = '80';
     final ok = await sheet<bool>(
       context,
       title: 'إرسال الفاتورة على واتساب',
       builder: (c, set) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Field(phone, 'رقم الجوال', phone: true),
-          SwitchListTile(contentPadding: EdgeInsets.zero, value: pdf, onChanged: (v) => set(() => pdf = v), title: const Text('إرفاق PDF')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('إرسال')),
+          const Text('حجم الفاتورة', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          PaperChoice(value: paper, onChanged: (v) => set(() => paper = v)),
+          const SizedBox(height: 12),
+          PhoneInput(initial: phone, label: 'جوال العميل', onChanged: (v) => phone = v),
+          FilledButton.icon(key: const Key('wa_send'), onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.send_rounded), label: const Text('إرسال')),
         ],
       ),
     );
     if (ok != true || !mounted) return;
-    final r = await Pos.run(context, Pos.post(context, 'sales/${widget.id}/whatsapp', {if (phone.text.trim().isNotEmpty) 'phone': phone.text.trim(), 'pdf': pdf}), toastOk: false);
-    if (r == null) return;
-    if (r['wa_link'] != null) {
-      await Pos.open(r['wa_link'].toString());
-    } else {
-      toast(r['message']?.toString() ?? 'تم الإرسال.');
-    }
+    await sendSaleWhatsapp(context, widget.id, phone, paper);
   }
 
   Future<void> _return() async {
@@ -534,6 +694,54 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
 }
 
 /// سطر منتج في الفاتورة: IMEI تحت كل منتج + شارة الكفالة (خضراء داخل المدة)
+/// زر سريع دائري في رأس الفاتورة
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({super.key, required this.icon, required this.label, required this.color, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(color: color.withValues(alpha: .12), shape: BoxShape.circle),
+              child: Icon(icon, color: color),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// خط متقطع مثل الإيصال
+class _Dashed extends StatelessWidget {
+  const _Dashed();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [for (var i = 0; i < (box.maxWidth / 9).floor(); i++) Container(width: 5, height: 1.4, margin: const EdgeInsets.only(right: 4), color: Theme.of(context).colorScheme.outlineVariant)],
+      ),
+    ),
+  );
+}
+
 class _ItemRow extends StatelessWidget {
   const _ItemRow(this.i);
 
@@ -547,11 +755,11 @@ class _ItemRow extends StatelessWidget {
     final months = n(i['warranty_months']).toInt();
     final inWarranty = until != null && (DateTime.tryParse(until)?.isAfter(DateTime.now().subtract(const Duration(days: 1))) ?? false);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          NetImage(i['image']?.toString(), size: 48),
+          NetImage(i['image']?.toString(), size: 52),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

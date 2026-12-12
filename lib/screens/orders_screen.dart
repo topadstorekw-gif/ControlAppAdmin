@@ -12,11 +12,13 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
+import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'customers_screen.dart';
 import 'home_shell.dart';
 import 'order_edit_screen.dart';
 import 'order_origin.dart';
+import 'pos/sales_screen.dart';
 import 'shipment.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -29,14 +31,42 @@ class OrdersScreen extends StatefulWidget {
 class _OrdersScreenState extends State<OrdersScreen> {
   String status = '';
   String channel = '';
+  String pay = '';
   String q = '';
   late final PagedController ctl;
   int _seen = 0;
+  int _srv = 1; // صفحة الخادم التالية عند فلتر الدفع (الفلترة في التطبيق)
 
   @override
   void initState() {
     super.initState();
-    ctl = PagedController((page) => apiOf(context).get('admin/orders', {'page': page, 'status': status, 'q': q, 'channel': channel}), key: 'orders');
+    ctl = PagedController(_load, key: 'orders');
+  }
+
+  Map<String, dynamic> _query(int page) => {'page': page, 'status': status, 'q': q, 'channel': channel, 'pay': pay, 'with_pos': 1};
+
+  /// مدفوع بالكامل أم مستحق على العميل (طلبات المتجر وفواتير المحل)
+  static bool isPaid(Map o) => o['payment_status'] == 'paid';
+  static bool isDue(Map o) => !isPaid(o) && !const ['cancelled', 'refunded'].contains(o['status']);
+
+  Future<Map<String, dynamic>> _load(int page) async {
+    final api = apiOf(context);
+    if (pay.isEmpty) return api.get('admin/orders', _query(page));
+    // الخادم قد لا يدعم فلتر الدفع: نجمع صفحات حتى 15 نتيجة
+    if (page == 1) _srv = 1;
+    final out = <Map<String, dynamic>>[];
+    Map<String, dynamic> r = {};
+    var pages = 1;
+    for (var i = 0; i < 6 && out.length < 15; i++) {
+      r = await api.get('admin/orders', _query(_srv));
+      pages = (r['pages'] as num?)?.toInt() ?? 1;
+      for (final e in ((r['orders'] ?? []) as List).whereType<Map>()) {
+        if (pay == 'paid' ? isPaid(e) : isDue(e)) out.add(Map<String, dynamic>.from(e));
+      }
+      _srv++;
+      if (_srv > pages) break;
+    }
+    return {...r, 'orders': out, 'page': page, 'pages': _srv > pages ? page : page + 1};
   }
 
   @override
@@ -100,15 +130,32 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 value: channel,
                 options: [
                   ('', ar ? 'كل المصادر' : 'All sources', null),
+                  ('store', ar ? 'المتجر' : 'Store', null),
                   ('android', ar ? 'أندرويد' : 'Android', null),
                   ('ios', ar ? 'آيفون' : 'iPhone', null),
-                  for (final c in chans.whereType<Map>()) (c['code'].toString(), c['label'].toString(), (c['count'] as num?)?.toInt()),
+                  ('pos', ar ? 'نقطة البيع' : 'POS', null),
+                  for (final c in chans.whereType<Map>())
+                    if (!const ['android', 'ios', 'pos', 'store'].contains(c['code'])) (c['code'].toString(), c['label'].toString(), (c['count'] as num?)?.toInt()),
                 ],
                 onChanged: (v) {
                   setState(() => channel = v);
                   ctl.refresh();
                 },
               );
+            },
+          ),
+          // الدفع: مدفوعة أو مستحقة على العميل
+          FilterChips(
+            key: const Key('pay_filter'),
+            value: pay,
+            options: [
+              ('', context.l.isAr ? 'كل الحالات' : 'Any payment', null),
+              ('paid', context.l.isAr ? 'مدفوعة' : 'Paid', null),
+              ('due', context.l.isAr ? 'غير مدفوعة (مستحقة)' : 'Unpaid (due)', null),
+            ],
+            onChanged: (v) {
+              setState(() => pay = v);
+              ctl.refresh();
             },
           ),
           Expanded(
@@ -139,7 +186,8 @@ class OrderTile extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: () async {
-          await push(context, OrderDetailScreen(orderId: (o['id'] as num).toInt()));
+          final id = (o['id'] as num).toInt();
+          await push(context, o['kind'] == 'pos' ? SaleDetailScreen(id: id) : OrderDetailScreen(orderId: id));
           onChanged?.call();
         },
         child: Padding(
@@ -189,9 +237,15 @@ class OrderTile extends StatelessWidget {
                             style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.outline),
                           ),
                         ),
-                        Text(
-                          Fmt.money(o['total'] as num?, ar: ar),
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              Fmt.money(o['total'] as num?, ar: ar),
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            _PayTag(order: o),
+                          ],
                         ),
                       ],
                     ),
@@ -201,6 +255,32 @@ class OrderTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// شارة الدفع في قائمة الطلبات: مدفوع / مستحق (المتبقي لفواتير المحل)
+class _PayTag extends StatelessWidget {
+  const _PayTag({required this.order});
+
+  final Map<String, dynamic> order;
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = context.l.isAr;
+    final paid = _OrdersScreenState.isPaid(order);
+    if (!paid && !_OrdersScreenState.isDue(order)) return const SizedBox.shrink();
+    final left = order['left'] as num?;
+    final text = paid ? (ar ? 'مدفوع' : 'Paid') : (left != null && left > 0 ? '${ar ? 'متبقي' : 'Due'} ${Fmt.money(left, ar: ar)}' : (ar ? 'غير مدفوع' : 'Unpaid'));
+    final c = paid ? Brand.green : Brand.red;
+    return Container(
+      margin: const EdgeInsets.only(top: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      decoration: BoxDecoration(color: c.withValues(alpha: .12), borderRadius: BorderRadius.circular(8)),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 11, color: c, fontWeight: FontWeight.w700),
       ),
     );
   }

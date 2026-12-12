@@ -9,6 +9,7 @@ import '../widgets/common.dart';
 IconData platformIcon(String? p) => switch (p) {
   'android' => Icons.android_rounded,
   'ios' => Icons.phone_iphone_rounded,
+  'pos' => Icons.storefront_rounded,
   _ => Icons.language_rounded,
 };
 
@@ -26,6 +27,7 @@ class ChannelBadge extends StatelessWidget {
     final text =
         label ??
         switch (src) {
+          'pos' => ar ? 'نقطة البيع' : 'POS',
           'android' => ar ? 'أندرويد' : 'Android',
           'ios' => ar ? 'آيفون' : 'iPhone',
           _ => null,

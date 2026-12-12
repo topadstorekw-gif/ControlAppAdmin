@@ -80,10 +80,10 @@ class Pos {
   }
 
   /// ملف PDF (الفاتورة/أمر الشراء): طباعة أو مشاركة
-  static Future<void> pdf(BuildContext context, String p, String name, {bool print = false}) async {
+  static Future<void> pdf(BuildContext context, String p, String name, {bool print = false, Map<String, dynamic>? query}) async {
     final box = context.findRenderObject() as RenderBox?;
     try {
-      final Uint8List bytes = await apiOf(context).getBytes(path(p));
+      final Uint8List bytes = await apiOf(context).getBytes(path(p), query);
       if (print) {
         await Printing.layoutPdf(name: name, onLayout: (_) async => bytes);
         return;
@@ -438,4 +438,243 @@ class Line extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w800, color: amountColor),
               )),
   );
+}
+
+/// رموز الدول لحقل الجوال (مثل لوحة التحكم): الرمز، العلم، الاسم، طول الرقم المحلي
+const countryCodes = [
+  ('965', '🇰🇼', 'الكويت', 8),
+  ('966', '🇸🇦', 'السعودية', 9),
+  ('971', '🇦🇪', 'الإمارات', 9),
+  ('973', '🇧🇭', 'البحرين', 8),
+  ('974', '🇶🇦', 'قطر', 8),
+  ('968', '🇴🇲', 'عُمان', 8),
+  ('20', '🇪🇬', 'مصر', 10),
+  ('962', '🇯🇴', 'الأردن', 9),
+  ('961', '🇱🇧', 'لبنان', 8),
+  ('964', '🇮🇶', 'العراق', 10),
+  ('963', '🇸🇾', 'سوريا', 9),
+  ('970', '🇵🇸', 'فلسطين', 9),
+  ('967', '🇾🇪', 'اليمن', 9),
+  ('249', '🇸🇩', 'السودان', 9),
+  ('212', '🇲🇦', 'المغرب', 9),
+  ('216', '🇹🇳', 'تونس', 8),
+  ('213', '🇩🇿', 'الجزائر', 9),
+  ('91', '🇮🇳', 'الهند', 10),
+  ('92', '🇵🇰', 'باكستان', 10),
+  ('880', '🇧🇩', 'بنغلاديش', 10),
+  ('94', '🇱🇰', 'سريلانكا', 9),
+  ('977', '🇳🇵', 'نيبال', 10),
+  ('63', '🇵🇭', 'الفلبين', 10),
+  ('90', '🇹🇷', 'تركيا', 10),
+  ('98', '🇮🇷', 'إيران', 10),
+  ('44', '🇬🇧', 'بريطانيا', 10),
+  ('1', '🇺🇸', 'أمريكا/كندا', 10),
+];
+
+/// يقسم رقماً دولياً محفوظاً (965xxxxxxxx) إلى (رمز الدولة، الرقم المحلي)
+(String, String) splitPhone(String? full) {
+  final d = (full ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^00'), '');
+  if (d.isEmpty) return ('965', '');
+  final codes = countryCodes.map((c) => c.$1).toList()..sort((a, b) => b.length.compareTo(a.length));
+  for (final c in codes) {
+    if (d.startsWith(c) && d.length > c.length + 5) return (c, d.substring(c.length));
+  }
+  return ('965', d);
+}
+
+/// رقم الجوال الدولي الكامل (بدون +) من الرمز والرقم المحلي، أو '' إن كان فارغاً
+String phoneValue(String cc, String local) {
+  var d = local.replaceAll(RegExp(r'\D'), '');
+  if (d.isEmpty) return '';
+  if (d.startsWith('00')) return d.substring(2);
+  final len = countryCodes.where((c) => c.$1 == cc).firstOrNull?.$4 ?? 8;
+  if (d.startsWith(cc) && d.length > len) return d;
+  return cc + d.replaceFirst(RegExp(r'^0+'), '');
+}
+
+/// حقل جوال برمز الدولة: القيمة الكاملة في [value] (مثل 96550000000)
+class PhoneInput extends StatefulWidget {
+  const PhoneInput({super.key, this.initial, required this.onChanged, this.label = 'رقم الجوال', this.autofocus = false, this.fieldKey, this.onLocal});
+
+  final String? initial;
+  final ValueChanged<String> onChanged;
+
+  /// الرقم المحلي فقط (بدون رمز الدولة) — للبحث
+  final ValueChanged<String>? onLocal;
+  final String label;
+  final bool autofocus;
+  final Key? fieldKey;
+
+  @override
+  State<PhoneInput> createState() => _PhoneInputState();
+}
+
+class _PhoneInputState extends State<PhoneInput> {
+  late String cc;
+  late final TextEditingController local;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = splitPhone(widget.initial);
+    cc = p.$1;
+    local = TextEditingController(text: p.$2);
+  }
+
+  @override
+  void dispose() {
+    local.dispose();
+    super.dispose();
+  }
+
+  void _emit() {
+    widget.onChanged(phoneValue(cc, local.text));
+    widget.onLocal?.call(local.text.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+'), ''));
+  }
+
+  Future<void> _pick() async {
+    final r = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (c) => SizedBox(
+        height: MediaQuery.of(c).size.height * .6,
+        child: ListView(
+          children: [
+            for (final x in countryCodes)
+              ListTile(
+                key: Key('cc_${x.$1}'),
+                leading: Text(x.$2, style: const TextStyle(fontSize: 24)),
+                title: Text(x.$3),
+                trailing: Text(
+                  '+${x.$1}',
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                selected: x.$1 == cc,
+                onTap: () => Navigator.pop(c, x.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (r == null) return;
+    setState(() => cc = r);
+    _emit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = countryCodes.where((x) => x.$1 == cc).firstOrNull;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: TextField(
+          key: widget.fieldKey,
+          controller: local,
+          autofocus: widget.autofocus,
+          keyboardType: TextInputType.phone,
+          onChanged: (_) => _emit(),
+          decoration: InputDecoration(
+            labelText: widget.label,
+            hintText: cc == '965' ? '50000000' : null,
+            prefixIcon: InkWell(
+              key: const Key('cc_pick'),
+              onTap: _pick,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(c?.$2 ?? '🌐', style: const TextStyle(fontSize: 20)),
+                    const SizedBox(width: 4),
+                    Text('+$cc', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const Icon(Icons.arrow_drop_down_rounded),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// حجم الفاتورة: إيصال حراري 80mm أو فاتورة A4
+class PaperChoice extends StatelessWidget {
+  const PaperChoice({super.key, required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final o in const [('80', 'إيصال 80mm', Icons.receipt_rounded), ('a4', 'فاتورة A4', Icons.description_rounded)])
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: InkWell(
+              key: Key('paper_${o.$1}'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => onChanged(o.$1),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: value == o.$1 ? Brand.teal.withValues(alpha: .12) : null,
+                  border: Border.all(color: value == o.$1 ? Brand.teal : Theme.of(context).colorScheme.outlineVariant, width: value == o.$1 ? 2 : 1),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  children: [
+                    Icon(o.$3, color: value == o.$1 ? Brand.teal : null),
+                    const SizedBox(height: 4),
+                    Text(o.$2, style: TextStyle(fontWeight: value == o.$1 ? FontWeight.w800 : FontWeight.w500)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// يسأل عن حجم الفاتورة قبل الطباعة أو المشاركة ← '80' أو 'a4'
+Future<String?> askPaper(BuildContext context, {String title = 'حجم الفاتورة'}) {
+  var paper = '80';
+  return sheet<String>(
+    context,
+    title: title,
+    builder: (c, set) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PaperChoice(value: paper, onChanged: (v) => set(() => paper = v)),
+        const SizedBox(height: 14),
+        FilledButton(key: const Key('paper_ok'), onPressed: () => Navigator.pop(c, paper), child: const Text('متابعة')),
+      ],
+    ),
+  );
+}
+
+/// إرسال الفاتورة للعميل على واتساب بالحجم المختار (80mm أو A4)
+Future<void> sendSaleWhatsapp(BuildContext context, int saleId, String phone, String paper) async {
+  final r = await Pos.run(context, Pos.post(context, 'sales/$saleId/whatsapp', {if (phone.isNotEmpty) 'phone': phone, 'paper': paper, 'pdf': true}), toastOk: false);
+  if (r == null) return;
+  if (r['wa_link'] != null) {
+    await Pos.open(r['wa_link'].toString());
+  } else {
+    toast(r['message']?.toString() ?? 'تم إرسال الفاتورة على واتساب.');
+  }
+}
+
+/// طباعة/مشاركة فاتورة بيع بعد اختيار الحجم
+Future<void> salePdf(BuildContext context, int id, String number, {bool print = false}) async {
+  final paper = await askPaper(context, title: print ? 'طباعة الفاتورة' : 'مشاركة الفاتورة PDF');
+  if (paper == null || !context.mounted) return;
+  await Pos.pdf(context, 'sales/$id/pdf', '$number${paper == 'a4' ? '-A4' : ''}.pdf', print: print, query: paper == 'a4' ? {'paper': 'a4'} : {'paper': '80'});
 }

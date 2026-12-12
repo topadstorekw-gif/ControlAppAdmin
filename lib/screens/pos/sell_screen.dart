@@ -30,6 +30,9 @@ class CartLine {
   bool get tracks => product['track_serial'] == true;
   bool get discounted => unit < listPrice - .0005 || discount > 0;
 
+  /// أقصى كمية مسموحة (المخزون) — null للخدمات
+  int? get maxQty => product['is_service'] == true ? null : n(product['stock']).toInt();
+
   CartLine copy() => CartLine(product, qty: qty, price: price, discount: discount, note: note, serials: [...serials]);
 
   Map<String, dynamic> toJson() => {'variant_id': variantId, 'qty': qty, 'price': ?price, 'discount': discount, if (note.isNotEmpty) 'note': note, if (serials.isNotEmpty) 'serials': serials};
@@ -76,7 +79,12 @@ class Cart extends ChangeNotifier {
     final ex = lines.where((l) => l.variantId == n(p['variant_id']).toInt() && l.price == null && l.note.isEmpty).firstOrNull;
     final stock = n(p['stock']).toInt();
     final have = (ex?.qty ?? 0) + 1;
-    if (p['is_service'] != true && stock < have) toast('الكمية في المخزون $stock فقط: ${p['name']}', error: true);
+    // لا بيع أكثر من المخزون (المنتج النافد لا يُضاف)
+    if (p['is_service'] != true && stock < have) {
+      toast(stock <= 0 ? 'نفدت الكمية: ${p['name']}' : 'الكمية في المخزون $stock فقط: ${p['name']}', error: true);
+      HapticFeedback.heavyImpact();
+      return;
+    }
     if (ex != null) {
       if (serial != null && ex.serials.contains(serial)) {
         toast('هذا الرقم التسلسلي في الفاتورة: $serial', error: true);
@@ -95,6 +103,11 @@ class Cart extends ChangeNotifier {
   }
 
   void setQty(CartLine l, int q) {
+    final max = l.maxQty;
+    if (max != null && q > l.qty && q > max) {
+      toast(max <= 0 ? 'نفدت الكمية: ${l.product['name']}' : 'الكمية في المخزون $max فقط: ${l.product['name']}', error: true);
+      return;
+    }
     snapshot();
     if (q <= 0) {
       lines.remove(l);
@@ -797,7 +810,12 @@ Future<void> lineSheet(BuildContext context, Cart cart, CartLine l) async {
   );
   if (ok != true) return;
   cart.snapshot();
-  final q = int.tryParse(qty.text.trim()) ?? l.qty;
+  var q = int.tryParse(qty.text.trim()) ?? l.qty;
+  final max = l.maxQty;
+  if (max != null && q > l.qty && q > max) {
+    toast('الكمية في المخزون $max فقط: ${l.product['name']}', error: true);
+    q = l.qty < max ? max : l.qty;
+  }
   final p = dbl(price.text) ?? l.unit;
   l.price = (p - l.listPrice).abs() < .0005 ? null : p;
   l.discount = dbl(disc.text) ?? 0;
@@ -896,11 +914,11 @@ class _CustomerPicker extends StatefulWidget {
 }
 
 class _CustomerPickerState extends State<_CustomerPicker> {
-  final phone = TextEditingController();
   final name = TextEditingController();
   final address = TextEditingController();
+  String full = '', digits = '';
   List<Map<String, dynamic>> results = [];
-  bool adding = false, busy = false;
+  bool adding = false, busy = false, searched = false;
   Timer? _t;
 
   @override
@@ -909,84 +927,184 @@ class _CustomerPickerState extends State<_CustomerPicker> {
     super.dispose();
   }
 
-  String get digits => phone.text.replaceAll(RegExp(r'\D'), '');
-
-  void _changed(String v) {
+  void _changed() {
     _t?.cancel();
     _t = Timer(const Duration(milliseconds: 300), () async {
       if (digits.length < 3) {
-        setState(() => results = []);
+        setState(() {
+          results = [];
+          searched = false;
+        });
         return;
       }
       try {
         final r = await Pos.get(context, 'customers', {'q': digits});
-        if (mounted) setState(() => results = listOf(r['customers']));
+        if (mounted) {
+          setState(() {
+            results = listOf(r['customers']);
+            searched = true;
+          });
+        }
       } on ApiException catch (_) {}
     });
   }
 
   Future<void> _add() async {
+    if (name.text.trim().isEmpty) {
+      toast('اكتب اسم العميل.', error: true);
+      return;
+    }
     setState(() => busy = true);
     try {
-      final r = await Pos.post(context, 'customers', {'phone': digits, 'name': name.text.trim(), 'address': address.text.trim()});
+      final r = await Pos.post(context, 'customers', {'phone': full, 'name': name.text.trim(), 'address': address.text.trim()});
       toast(r['message']?.toString() ?? '');
       final c = mapOf(r['customer']);
-      if (mounted) Navigator.pop(context, {'id': c['id'], 'phone': c['phone'] ?? digits, 'name': c['name'] ?? name.text.trim(), 'address': c['address'] ?? address.text.trim()});
+      if (mounted) Navigator.pop(context, {'id': c['id'], 'phone': c['phone'] ?? full, 'name': c['name'] ?? name.text.trim(), 'address': c['address'] ?? address.text.trim()});
     } on ApiException catch (e) {
       toast(firstError(e), error: true);
       if (mounted) setState(() => busy = false);
     }
   }
 
+  Widget _input(TextEditingController c, String label, IconData icon, {Key? key, int lines = 1}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(
+      key: key,
+      controller: c,
+      maxLines: lines,
+      textCapitalization: TextCapitalization.words,
+      decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final canAdd = digits.length >= 8 && results.isEmpty;
+    final canAdd = digits.length >= 7 && searched && results.isEmpty;
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('العميل', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('cust_phone'),
-            controller: phone,
-            autofocus: true,
-            keyboardType: TextInputType.phone,
-            onChanged: (v) {
-              setState(() {});
-              _changed(v);
-            },
-            decoration: const InputDecoration(labelText: 'رقم الجوال', prefixIcon: Icon(Icons.phone_rounded), hintText: '8 أرقام للكويت'),
-          ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 260),
-            child: ListView(
-              shrinkWrap: true,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                for (final c in results)
-                  ListTile(
-                    key: Key('cust_${c['id']}'),
-                    leading: const Icon(Icons.person_rounded),
-                    title: Text((c['name'] ?? '').toString().isEmpty ? c['phone'].toString() : c['name'].toString()),
-                    subtitle: Text([c['phone'], c['address']].where((e) => e != null && e.toString().isNotEmpty).join(' · ')),
-                    trailing: n(c['due']) > 0 ? Text('عليه ${money(c['due'])}', style: const TextStyle(color: Brand.red, fontSize: 12)) : null,
-                    onTap: () => Navigator.pop(context, {'id': c['id'], 'phone': c['phone'], 'name': c['name'], 'address': c['address']}),
+                CircleAvatar(
+                  backgroundColor: Brand.teal.withValues(alpha: .14),
+                  child: const Icon(Icons.person_search_rounded, color: Brand.teal),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('العميل', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                      Text('ابحث برقم الجوال أو أضف عميلاً جديداً', style: TextStyle(fontSize: 12.5, color: cs.outline)),
+                    ],
                   ),
+                ),
               ],
             ),
-          ),
-          if (canAdd && !adding)
-            FilledButton.icon(key: const Key('cust_add_open'), onPressed: () => setState(() => adding = true), icon: const Icon(Icons.person_add_rounded), label: const Text('إضافة العميل')),
-          if (adding) ...[
-            Field(name, 'الاسم'),
-            Field(address, 'العنوان (للتوصيل)', lines: 2),
-            BusyButton(key: const Key('cust_add_save'), label: 'حفظ العميل', icon: Icons.check_rounded, onPressed: busy ? null : _add),
+            const SizedBox(height: 14),
+            PhoneInput(
+              fieldKey: const Key('cust_phone'),
+              autofocus: true,
+              onChanged: (v) => full = v,
+              onLocal: (v) {
+                setState(() {
+                  digits = v;
+                  adding = adding && v.length >= 7;
+                });
+                _changed();
+              },
+            ),
+            if (results.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final c in results)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          key: Key('cust_${c['id']}'),
+                          leading: CircleAvatar(
+                            backgroundColor: Brand.yellow.withValues(alpha: .3),
+                            child: Text(
+                              (c['name'] ?? '').toString().trim().isEmpty ? '#' : c['name'].toString().trim().characters.first,
+                              style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          title: Text((c['name'] ?? '').toString().isEmpty ? c['phone'].toString() : c['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text([c['phone'], c['address']].where((e) => e != null && e.toString().isNotEmpty).join(' · ')),
+                          trailing: n(c['due']) > 0 ? Text('عليه ${money(c['due'])}', style: const TextStyle(color: Brand.red, fontSize: 12)) : const Icon(Icons.chevron_right_rounded),
+                          onTap: () => Navigator.pop(context, {'id': c['id'], 'phone': c['phone'], 'name': c['name'], 'address': c['address']}),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (canAdd && !adding)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: cs.surfaceContainerHighest.withValues(alpha: .5), borderRadius: BorderRadius.circular(16)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'لا يوجد عميل بهذا الرقم',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: cs.outline),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      key: const Key('cust_add_open'),
+                      onPressed: () => setState(() => adding = true),
+                      icon: const Icon(Icons.person_add_rounded),
+                      label: const Text('إضافة عميل جديد'),
+                    ),
+                  ],
+                ),
+              ),
+            if (adding)
+              Container(
+                key: const Key('cust_add_form'),
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Brand.teal.withValues(alpha: .4)),
+                  color: Brand.teal.withValues(alpha: .05),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.person_add_alt_1_rounded, color: Brand.teal),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text('عميل جديد', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        ),
+                        Text(
+                          '+$full',
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(color: cs.outline, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _input(name, 'اسم العميل', Icons.badge_outlined, key: const Key('cust_name')),
+                    _input(address, 'العنوان (للتوصيل، اختياري)', Icons.location_on_outlined, lines: 2),
+                    BusyButton(key: const Key('cust_add_save'), label: 'حفظ العميل', icon: Icons.check_rounded, onPressed: busy ? null : _add),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+            if (widget.current != null) TextButton(onPressed: () => Navigator.pop(context, <String, dynamic>{}), child: const Text('إزالة العميل من الفاتورة')),
           ],
-          if (widget.current != null) TextButton(onPressed: () => Navigator.pop(context, <String, dynamic>{}), child: const Text('إزالة العميل من الفاتورة')),
-        ],
+        ),
       ),
     );
   }
@@ -1005,7 +1123,7 @@ class CheckoutSheet extends StatefulWidget {
 
 class _CheckoutSheetState extends State<CheckoutSheet> {
   String where = 'shop', method = 'cash', lang = 'ar';
-  bool paid = true, wa = false, busy = false;
+  bool paid = true, busy = false;
   final tendered = TextEditingController();
   final ref = TextEditingController();
   final advance = TextEditingController();
@@ -1020,7 +1138,6 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
   void initState() {
     super.initState();
     note.text = cart.note;
-    wa = cart.customer != null;
   }
 
   double r3(double v) => (v * 1000).roundToDouble() / 1000;
@@ -1053,6 +1170,14 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
   }
 
   Future<void> _submit() async {
+    // الفاتورة غير المدفوعة تُسجَّل على عميل، حتى يظهر المستحق في «عملاء المحل» ← عليهم آجل
+    if (!paid && cart.customer == null) {
+      toast('اختر العميل: الفاتورة غير المدفوعة تُسجَّل عليه حتى تظهر في «عليهم آجل».', error: true);
+      final r = await customerSheet(context, null);
+      if (r == null || r.isEmpty || !mounted) return;
+      setState(() => cart.customer = r);
+      cart.changed();
+    }
     setState(() => busy = true);
     cart.note = note.text.trim();
     final body = {...cart.payload(), 'payments': _payments(), 'client_ref': cart.ref, 'lang': lang, if (!paid) 'unpaid': true, if (where == 'cod') 'cod': true};
@@ -1073,14 +1198,6 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
         r = await Pos.post(context, 'sales', {...body, 'override': true});
       }
       final sale = mapOf(r['sale']);
-      if (wa && sale['id'] != null && mounted) {
-        try {
-          final w = await Pos.post(context, 'sales/${sale['id']}/whatsapp', {});
-          if (w['wa_link'] != null) await Pos.open(w['wa_link'].toString());
-        } on ApiException catch (e) {
-          toast(e.message, error: true);
-        }
-      }
       if (mounted) Navigator.pop(context, sale);
     } on ApiException catch (e) {
       toast(firstError(e), error: true);
@@ -1194,8 +1311,8 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                 decoration: BoxDecoration(color: Brand.amber.withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
                 child: Text(
                   where == 'cod'
-                      ? 'تُحفظ الفاتورة مستحقة حتى الدفع عند الاستلام، ثم اضغط «تحصيل» في صفحة الفاتورة. إضافة العميل اختيارية.'
-                      : 'تُحفظ الفاتورة مستحقة وتُحصَّل لاحقاً من صفحة الفاتورة. إضافة العميل اختيارية.',
+                      ? 'تُحفظ الفاتورة مستحقة على العميل حتى الدفع عند الاستلام، ثم اضغط «تحصيل» في صفحة الفاتورة. اختيار العميل مطلوب.'
+                      : 'تُحفظ الفاتورة مستحقة على العميل (آجل) وتُحصَّل لاحقاً. اختيار العميل مطلوب.',
                 ),
               ),
               const SizedBox(height: 10),
@@ -1205,26 +1322,20 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(cart.customer == null ? Icons.person_add_alt_1_rounded : Icons.person_rounded, color: cart.customer == null ? Brand.blue : Brand.green),
-              title: Text(cart.customer == null ? 'إضافة عميل (لإرسال الفاتورة على واتساب)' : '${cart.customer!['name'] ?? ''} ${cart.customer!['phone']}'),
+              title: Text(
+                cart.customer == null ? (paid ? 'إضافة عميل (لإرسال الفاتورة على واتساب)' : 'اختيار العميل (مطلوب لغير المدفوعة)') : '${cart.customer!['name'] ?? ''} ${cart.customer!['phone']}',
+              ),
               trailing: Text(cart.customer == null ? '' : 'تغيير', style: TextStyle(color: cs.primary)),
               onTap: () async {
                 final r = await customerSheet(context, cart.customer);
                 if (r == null) return;
                 setState(() {
                   cart.customer = r.isEmpty ? null : r;
-                  wa = cart.customer != null;
                 });
                 cart.changed();
               },
             ),
             Field(note, 'ملاحظة على الفاتورة'),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: wa,
-              onChanged: cart.customer == null ? null : (v) => setState(() => wa = v),
-              title: const Text('إرسال الفاتورة على واتساب'),
-              subtitle: Text(widget.boot['whatsapp'] == true ? 'يُرسل تلقائياً' : 'يفتح واتساب'),
-            ),
             Choice<String>(options: const [('ar', 'إيصال عربي', null), ('en', 'English', null)], value: lang, onChanged: (v) => setState(() => lang = v)),
             const SizedBox(height: 14),
             SizedBox(
@@ -1249,65 +1360,129 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
 }
 
 /// بعد البيع: الباقي للعميل + فتح الفاتورة/واتساب/PDF
-class DoneSheet extends StatelessWidget {
+class DoneSheet extends StatefulWidget {
   const DoneSheet({super.key, required this.sale});
 
   final Map<String, dynamic> sale;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.check_circle_rounded, color: Brand.green, size: 64),
-        Text('تم البيع ✓', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
-        Text(sale['number']?.toString() ?? ''),
-        const SizedBox(height: 10),
-        if (n(sale['change']) > 0)
+  State<DoneSheet> createState() => _DoneSheetState();
+}
+
+class _DoneSheetState extends State<DoneSheet> {
+  String paper = '80';
+  late String phone = (mapOf(widget.sale['customer'])['phone'] ?? widget.sale['phone'] ?? widget.sale['customer_phone'] ?? '').toString();
+  bool sent = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final sale = widget.sale;
+    final id = n(sale['id']).toInt();
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Icon(Icons.check_circle_rounded, color: Brand.green, size: 64),
           Text(
-            'الباقي للعميل: ${money(sale['change'])}',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Brand.green),
-          )
-        else
-          Text('الإجمالي: ${money(sale['total'])}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-        if (n(sale['due']) > 0)
-          Text(
-            'غير مدفوع (مستحق): ${money(sale['due'])}',
-            style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w700),
+            'تم البيع ✓',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
           ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => Pos.pdf(context, 'sales/${sale['id']}/pdf', '${sale['number']}.pdf', print: true),
-                icon: const Icon(Icons.print_rounded),
-                label: const Text('طباعة'),
-              ),
+          Text(sale['number']?.toString() ?? '', textAlign: TextAlign.center),
+          const SizedBox(height: 10),
+          if (n(sale['change']) > 0)
+            Text(
+              'الباقي للعميل: ${money(sale['change'])}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Brand.green),
+            )
+          else
+            Text(
+              'الإجمالي: ${money(sale['total'])}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  final id = sale['id'];
-                  Navigator.pop(context);
-                  push(context, SaleDetailScreen(id: n(id).toInt()));
-                },
-                icon: const Icon(Icons.receipt_long_rounded),
-                label: const Text('الفاتورة'),
-              ),
+          if (n(sale['due']) > 0)
+            Text(
+              'غير مدفوع (مستحق): ${money(sale['due'])}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w700),
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(key: const Key('new_sale'), onPressed: () => Navigator.pop(context), child: const Text('بيع جديد')),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 16),
+          // إرسال الفاتورة للعميل على واتساب: الحجم + الرقم برمز الدولة
+          Container(
+            key: const Key('done_wa_box'),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF25D366).withValues(alpha: .08),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFF25D366).withValues(alpha: .35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.chat_rounded, color: Color(0xFF1DA851)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text('إرسال الفاتورة للعميل على واتساب', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                PaperChoice(value: paper, onChanged: (v) => setState(() => paper = v)),
+                const SizedBox(height: 10),
+                PhoneInput(initial: phone, fieldKey: const Key('done_wa_phone'), label: 'جوال العميل', onChanged: (v) => phone = v),
+                FilledButton.icon(
+                  key: const Key('done_wa_send'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1DA851), foregroundColor: Colors.white, minimumSize: const Size.fromHeight(48)),
+                  onPressed: () async {
+                    if (phone.isEmpty) {
+                      toast('اكتب رقم جوال العميل.', error: true);
+                      return;
+                    }
+                    await sendSaleWhatsapp(context, id, phone, paper);
+                    if (mounted) setState(() => sent = true);
+                  },
+                  icon: Icon(sent ? Icons.done_all_rounded : Icons.send_rounded),
+                  label: Text(sent ? 'أُرسلت — إرسال مرة أخرى' : 'إرسال ${paper == 'a4' ? 'فاتورة A4' : 'إيصال 80mm'}'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('done_print'),
+                  onPressed: () => salePdf(context, id, sale['number']?.toString() ?? 'invoice', print: true),
+                  icon: const Icon(Icons.print_rounded),
+                  label: const Text('طباعة'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    push(context, SaleDetailScreen(id: id));
+                  },
+                  icon: const Icon(Icons.receipt_long_rounded),
+                  label: const Text('الفاتورة'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          FilledButton(key: const Key('new_sale'), onPressed: () => Navigator.pop(context), child: const Text('بيع جديد')),
+        ],
+      ),
+    );
+  }
 }
 
 /// الفواتير المعلّقة: استرجاع أو حذف

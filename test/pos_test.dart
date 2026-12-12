@@ -211,7 +211,20 @@ void main() {
     await phone(t);
     final env = TestEnv(role: 'owner');
     sellRoutes(env);
-    env.server.on('POST', '$base/sales', (req) => {'message': 'تم', 'sale': sale(due: 20)});
+    env.server
+      ..on('POST', '$base/sales', (req) => {'message': 'تم', 'sale': sale(due: 20)})
+      ..on(
+        'GET',
+        '$base/customers',
+        (_) => {
+          'customers': [
+            {'id': 9, 'phone': '96550001111', 'name': 'أحمد', 'due': 0},
+          ],
+          'total': 1,
+          'page': 1,
+          'pages': 1,
+        },
+      );
     await t.pumpWidget(env.wrap(const SellScreen()));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('sp_1')));
@@ -224,8 +237,16 @@ void main() {
     await t.tap(find.byKey(const Key('choice_false')));
     await t.pumpAndSettle();
     expect(find.text('حفظ الفاتورة (غير مدفوعة)'), findsOneWidget);
+    // غير مدفوعة بدون عميل: يُطلب اختيار العميل أولاً
     await tap(t, find.byKey(const Key('checkout_ok')));
+    expect(env.server.calls('POST', '$base/sales'), isEmpty);
+    await t.enterText(find.byKey(const Key('cust_phone')), '50001111');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('cust_9')));
+    await t.pumpAndSettle();
     final body = env.server.bodyOf(env.server.calls('POST', '$base/sales').single);
+    expect(body['customer'], isNotNull);
     expect(body['unpaid'], true);
     expect(body['cod'], true);
     expect(body['payments'], [
@@ -319,11 +340,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('cust_add_open')));
     await t.pumpAndSettle();
-    await t.enterText(find.widgetWithText(TextField, 'الاسم'), 'أحمد');
-    await t.enterText(find.widgetWithText(TextField, 'العنوان (للتوصيل)'), 'السالمية');
+    expect(find.byKey(const Key('cust_add_form')), findsOneWidget);
+    await t.enterText(find.byKey(const Key('cust_name')), 'أحمد');
+    await t.enterText(find.widgetWithText(TextField, 'العنوان (للتوصيل، اختياري)'), 'السالمية');
     await tap(t, find.byKey(const Key('cust_add_save')));
     final b = env.server.bodyOf(env.server.calls('POST', '$base/customers').single);
-    expect(b, {'phone': '50001111', 'name': 'أحمد', 'address': 'السالمية'});
+    expect(b, {'phone': '96550001111', 'name': 'أحمد', 'address': 'السالمية'});
     expect(find.text('أحمد'), findsOneWidget);
     expect(find.text('تغيير'), findsOneWidget);
   });
@@ -706,5 +728,107 @@ void main() {
     await tap(t, find.byKey(const Key('quick_save')));
     final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/8/quick').single);
     expect(b, {'price': 12.0, 'sale_price': 9.0, 'stock_qty': 10, 'sku': 'HP-2'});
+  });
+
+  testWidgets('المنتج النافد لا يُضاف، ولا تزيد الكمية عن المخزون', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '$base/sell/boot', (_) => sellBoot())
+      ..on(
+        'GET',
+        '$base/sell/products',
+        (_) => {
+          'products': [product(1, stock: 2), product(3, stock: 0)],
+          'total': 2,
+          'page': 1,
+          'pages': 1,
+        },
+      );
+    await t.pumpWidget(env.wrap(const SellScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('sp_3')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('قطعة'), findsNothing);
+    for (var i = 0; i < 4; i++) {
+      await t.tap(find.byKey(const Key('sp_1')));
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await t.pumpAndSettle();
+    expect(find.text('2 قطعة'), findsOneWidget);
+    await t.tap(find.byKey(const Key('open_cart')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('plus_1')));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('qty_1'))).data, '2');
+  });
+
+  testWidgets('تم البيع: إرسال الفاتورة A4 على واتساب برمز الدولة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    sellRoutes(env);
+    env.server
+      ..on('POST', '$base/sales', (req) => {'message': 'تم', 'sale': sale()})
+      ..on('POST', '$base/sales/77/whatsapp', (req) => {'message': 'أُرسلت الفاتورة.', 'sent': true});
+    await t.pumpWidget(env.wrap(const SellScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('sp_1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('open_cart')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('pay_btn')));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('checkout_ok')));
+    expect(find.byKey(const Key('done_wa_box')), findsOneWidget);
+    await tap(t, find.byKey(const Key('paper_a4')));
+    await t.enterText(find.byKey(const Key('done_wa_phone')), '50001111');
+    await tap(t, find.byKey(const Key('done_wa_send')));
+    final b = env.server.bodyOf(env.server.calls('POST', '$base/sales/77/whatsapp').single);
+    expect(b, {'phone': '96550001111', 'paper': 'a4', 'pdf': true});
+  });
+
+  testWidgets('حقل الجوال: تغيير رمز الدولة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    var v = '';
+    await t.pumpWidget(env.wrap(Scaffold(body: PhoneInput(onChanged: (x) => v = x))));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('cc_pick')));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byKey(const Key('cc_966')), 80, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.byKey(const Key('cc_966')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '0512345678');
+    expect(v, '966512345678');
+    expect(splitPhone('96550001111'), ('965', '50001111'));
+    expect(phoneValue('965', '0096650001111'), '96650001111');
+  });
+
+  testWidgets('عملاء المحل ← عليهم آجل: due=1 والمستحق بدون عميل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on('GET', '$base/customers', (req) {
+      final d = req.url.queryParameters['due'] == '1';
+      return {
+        'customers': [
+          {'id': 4, 'phone': '96550002222', 'name': 'خالد', 'due': 15.5, 'spent': 30, 'count': 2},
+          if (!d) {'id': 5, 'phone': '96550003333', 'name': 'سعد', 'due': 0, 'spent': 10, 'count': 1},
+        ],
+        'total': d ? 1 : 2,
+        'due_total': 15.5,
+        'no_customer_due': 7.0,
+        'page': 1,
+        'pages': 1,
+      };
+    });
+    await t.pumpWidget(env.wrap(const PosCustomersScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('سعد'), findsOneWidget);
+    await t.tap(find.text('عليهم آجل'));
+    await t.pumpAndSettle();
+    expect(env.server.requests.last.url.queryParameters['due'], '1');
+    expect(find.text('خالد'), findsOneWidget);
+    expect(find.text('سعد'), findsNothing);
+    expect(find.byKey(const Key('no_customer_due')), findsOneWidget);
   });
 }
