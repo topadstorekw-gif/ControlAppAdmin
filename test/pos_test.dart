@@ -849,4 +849,43 @@ void main() {
     expect(find.text('سعد'), findsNothing);
     expect(find.byKey(const Key('no_customer_due')), findsOneWidget);
   });
+
+  testWidgets('تحرير المنتج: تكلفة الشراء والربح للقطعة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+      ..on(
+        'POST',
+        '/api/mobile/admin/products/5',
+        (req) => {
+          'message': 'تم الحفظ.',
+          'product': {'id': 5},
+        },
+      );
+    await t.pumpWidget(
+      env.wrap(const ProductEditScreen(product: {'id': 5, 'name_ar': 'سماعة', 'price': 10, 'sale_price': null, 'stock_qty': 3, 'low_stock_threshold': 2, 'cost': 6, 'sees_cost': true, 'images': []})),
+    );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('edit_cost')), findsOneWidget);
+    expect(find.textContaining('4.000'), findsWidgets);
+    await t.enterText(find.byKey(const Key('edit_cost')), '7.5');
+    await t.pump();
+    expect(find.textContaining('2.500'), findsWidgets);
+    await tap(t, find.text('حفظ').last);
+    final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').single);
+    expect(b['cost'], '7.5');
+  });
+
+  testWidgets('تحرير المنتج: الموظف لا يرى التكلفة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'staff');
+    env.server
+      ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []});
+    await t.pumpWidget(env.wrap(const ProductEditScreen(product: {'id': 5, 'name_ar': 'سماعة', 'price': 10, 'stock_qty': 3, 'images': []})));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('edit_cost')), findsNothing);
+  });
 }

@@ -259,6 +259,36 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
   return r != null;
 }
 
+/// الربح المتوقع للقطعة من السعر والتكلفة
+class _ProfitHint extends StatelessWidget {
+  const _ProfitHint({required this.price, required this.cost});
+
+  final String price;
+  final String cost;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = double.tryParse(price.trim().replaceAll(',', '.'));
+    final c = double.tryParse(cost.trim().replaceAll(',', '.'));
+    if (p == null || c == null || p <= 0) return const SizedBox.shrink();
+    final ar = context.l.isAr;
+    final profit = p - c;
+    final color = profit < 0 ? Colors.red.shade700 : Colors.green.shade700;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Container(
+        key: const Key('profit_hint'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(color: color.withValues(alpha: .08), borderRadius: BorderRadius.circular(12)),
+        child: Text(
+          '${ar ? 'الربح للقطعة' : 'Profit / unit'}: ${Fmt.money(profit, ar: ar)}  ·  ${(profit / p * 100).toStringAsFixed(1)}%',
+          style: TextStyle(color: color, fontWeight: FontWeight.w800),
+        ),
+      ),
+    );
+  }
+}
+
 /// نافذة المخزون: إضافة كمية / خصم / تحديد الكمية + حد التنبيه
 Future<Map<String, dynamic>?> showStockSheet(BuildContext context, int productId, int current, int threshold) => showModalBottomSheet<Map<String, dynamic>>(
   context: context,
@@ -567,6 +597,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   List<Map<String, dynamic>> categories = [];
   List<Map<String, dynamic>> brands = [];
   String? error;
+  bool seesCost = false;
 
   TextEditingController c(String k) => f.putIfAbsent(k, () => TextEditingController(text: p[k] == null ? '' : '${p[k]}'));
 
@@ -576,6 +607,12 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     for (final k in ['name_ar', 'name_en', 'price', 'sale_price', 'sku', 'stock_qty', 'low_stock_threshold', 'weight_kg', 'short_description', 'meta_title', 'meta_description']) {
       c(k);
     }
+    // تكلفة الشراء: للمالك والمدير فقط (الخادم يخفيها عن الموظف)
+    final role = context.read<Session>().role;
+    seesCost = p['sees_cost'] == true || role == 'owner' || role == 'manager';
+    if (seesCost) c('cost').addListener(() => setState(() {}));
+    c('price').addListener(() => setState(() {}));
+    c('sale_price').addListener(() => setState(() {}));
     _loadLists();
   }
 
@@ -599,6 +636,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     for (final e in f.entries) {
       body[e.key] = e.value.text.trim();
     }
+    if (!seesCost) body.remove('cost');
     body['images'] = ((p['images'] ?? []) as List).map((i) => {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt']}).toList();
     try {
       final api = apiOf(context);
@@ -667,6 +705,21 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                       Expanded(child: field('sale_price', context.tr('sale_price'), kb: const TextInputType.numberWithOptions(decimal: true))),
                     ],
                   ),
+                  if (seesCost) ...[
+                    TextFormField(
+                      key: const Key('edit_cost'),
+                      controller: f['cost'],
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: ar ? 'تكلفة الشراء (سعر الشراء من المورد)' : 'Purchase cost',
+                        prefixIcon: const Icon(Icons.shopping_cart_checkout_rounded),
+                        helperText: ar ? 'لا تظهر للعملاء — لحساب الأرباح فقط' : 'Hidden from customers — used for profit',
+                      ),
+                      validator: (v) => (v ?? '').trim().isNotEmpty && double.tryParse(v!.trim().replaceAll(',', '.')) == null ? (ar ? 'اكتب رقماً' : 'Number') : null,
+                    ),
+                    _ProfitHint(price: f['sale_price']!.text.trim().isNotEmpty ? f['sale_price']!.text : f['price']!.text, cost: f['cost']!.text),
+                    const SizedBox(height: 12),
+                  ],
                   Row(
                     children: [
                       Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),
