@@ -35,8 +35,10 @@
   الكل/غير مدفوعة/مدفوعة ومجموع كل منها، وبطاقة لكل فاتورة بلون حالتها.
   (ملاحظة: جلسة أخرى أضافت في الخادم sales/{id}/thanks و customers/{id}/thanks — يمكن لاحقاً استخدامها للإرسال التلقائي بدل wa.me.)
 - الطلبات: زر «طلب جديد» يفتح شاشة البيع (SellScreen) بدل OrderEditScreen.
-- الرئيسية: `PosDashCard` صار مربعين فقط بدون عنوان «المحل» وبدون ربح اليوم: «مبيعات اليوم» (today.pos.revenue) ← `SalesScreen(date: today(), title: 'فواتير اليوم')`،
-  و«الآجل» (receivables) ← `SalesScreen(filter: 'due', title: 'الفواتير المستحقة')`. زر «بيع جديد» في الأعلى.
+- الرئيسية: `PosDashCard(data, today, storeDue)` مربعان: «مبيعات اليوم» = المتجر + المحل (today.sales المجمّعة) ← `OrdersScreen(todayOnly: true)`
+  (فلترة اليوم بتوقيت الكويت في التطبيق، الخادم يحفظ UTC ولا يدعم فلتر التاريخ)، و«المستحق» = آجل المحل (receivables) + طلبات المتجر غير المدفوعة
+  (`_storeDue` في dashboard_screen: آخر 8 صفحات من admin/orders بالتوازي، `OrdersScreen.isDue`؛ لا يوجد رقم جاهز من الخادم) ← `OrdersScreen(initialPay: 'due')`.
+  زر «بيع جديد» في الأعلى بدون نص فرعي.
 - تحرير المنتج: حقل «تكلفة الشراء» (`cost` في POST admin/products/{id}، للمالك والمدير فقط؛ فارغ = يمسح) + الربح للقطعة ونسبته تحت الحقل.
 
 - فحص شامل (ديسمبر 2026): حُذفت الحزم غير المستخدمة (cupertino_icons، mocktail) ومفاتيح ترجمة لا تُستخدم؛ الخروج يمسح جلسة الكاشير (extraHeaders)؛

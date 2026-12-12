@@ -6,6 +6,7 @@ import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import 'expenses_screen.dart';
+import '../orders_screen.dart';
 import 'pos_core.dart';
 import 'pos_customers_screen.dart';
 import 'pos_settings_screen.dart';
@@ -213,10 +214,16 @@ class _PosHubScreenState extends State<PosHubScreen> with Loader {
 /// بطاقة «المحل اليوم» في الرئيسية (المالك والمدير): مبيعات وربح اليوم + زر بيع جديد
 /// تختفي بصمت إذا نقطة البيع غير مفعّلة أو تحتاج «تحديث الآن» أو رمز كاشير
 class PosDashCard extends StatefulWidget {
-  const PosDashCard({super.key, this.data});
+  const PosDashCard({super.key, this.data, this.today, this.storeDue});
 
   /// بيانات reports/today إن جلبتها الرئيسية (بدون طلب مكرر)
   final Map<String, dynamic>? data;
+
+  /// مبيعات اليوم المجمّعة (المتجر + المحل) من الرئيسية: {sales, orders}
+  final Map<String, dynamic>? today;
+
+  /// مجموع طلبات المتجر غير المدفوعة (يُضاف لآجل المحل)
+  final num? storeDue;
 
   @override
   State<PosDashCard> createState() => _PosDashCardState();
@@ -246,11 +253,15 @@ class _PosDashCardState extends State<PosDashCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (d == null) return const SizedBox.shrink();
-    final t = mapOf(d!['today']);
+    if (d == null && widget.today == null) return const SizedBox.shrink();
+    final t = mapOf(d?['today']);
     final pos = mapOf(t['pos']);
-    final todaySales = pos.isNotEmpty ? pos['revenue'] : t['revenue'];
-    final count = pos['count'];
+    // مبيعات اليوم = المتجر + المحل
+    final all = widget.today;
+    final todaySales = all != null ? all['sales'] : (pos.isNotEmpty ? pos['revenue'] : t['revenue']);
+    final count = all != null ? all['orders'] : pos['count'];
+    // المستحق = آجل المحل + طلبات المتجر غير المدفوعة
+    final due = n(d?['receivables']) + n(widget.storeDue);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Row(
@@ -259,12 +270,12 @@ class _PosDashCardState extends State<PosDashCard> {
             child: _DashTile(
               key: const Key('dash_pos_today'),
               label: 'مبيعات اليوم',
-              sub: count == null ? 'فواتير المحل' : '$count فاتورة في المحل',
+              sub: count == null ? 'المتجر + المحل' : '$count طلب · المتجر + المحل',
               value: money(todaySales),
               icon: Icons.receipt_long_rounded,
               color: Brand.teal,
               onTap: () async {
-                await push(context, SalesScreen(date: today(), title: 'فواتير اليوم'));
+                await push(context, const OrdersScreen(todayOnly: true, title: 'مبيعات اليوم'));
                 _load();
               },
             ),
@@ -273,13 +284,13 @@ class _PosDashCardState extends State<PosDashCard> {
           Expanded(
             child: _DashTile(
               key: const Key('dash_pos_due'),
-              label: 'الآجل',
-              sub: 'مستحق على العملاء',
-              value: money(d!['receivables']),
+              label: 'المستحق',
+              sub: 'غير مدفوع · المتجر + المحل',
+              value: money(due),
               icon: Icons.hourglass_bottom_rounded,
-              color: n(d!['receivables']) > 0 ? Brand.red : Brand.green,
+              color: due > 0 ? Brand.red : Brand.green,
               onTap: () async {
-                await push(context, const SalesScreen(filter: 'due', title: 'الفواتير المستحقة'));
+                await push(context, const OrdersScreen(initialPay: 'due', title: 'الطلبات المستحقة'));
                 _load();
               },
             ),

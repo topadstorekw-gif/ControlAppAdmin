@@ -23,7 +23,18 @@ import 'pos/sell_screen.dart';
 import 'shipment.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key});
+  const OrdersScreen({super.key, this.initialPay = '', this.todayOnly = false, this.title});
+
+  /// فلتر الدفع عند الفتح (due = المستحقة) — من مربع «المستحق» في الرئيسية
+  final String initialPay;
+
+  /// طلبات وفواتير اليوم فقط (بتوقيت الكويت) — من مربع «مبيعات اليوم»
+  final bool todayOnly;
+  final String? title;
+
+  /// مدفوع بالكامل أم مستحق على العميل (طلبات المتجر وفواتير المحل)
+  static bool isPaid(Map o) => o['payment_status'] == 'paid';
+  static bool isDue(Map o) => !isPaid(o) && !const ['cancelled', 'refunded'].contains(o['status']);
 
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
@@ -32,7 +43,7 @@ class OrdersScreen extends StatefulWidget {
 class _OrdersScreenState extends State<OrdersScreen> {
   String status = '';
   String channel = '';
-  String pay = '';
+  late String pay = widget.initialPay;
   String q = '';
   late final PagedController ctl;
   int _seen = 0;
@@ -46,28 +57,53 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Map<String, dynamic> _query(int page) => {'page': page, 'status': status, 'q': q, 'channel': channel, 'pay': pay, 'with_pos': 1};
 
-  /// مدفوع بالكامل أم مستحق على العميل (طلبات المتجر وفواتير المحل)
-  static bool isPaid(Map o) => o['payment_status'] == 'paid';
-  static bool isDue(Map o) => !isPaid(o) && !const ['cancelled', 'refunded'].contains(o['status']);
+  static bool isPaid(Map o) => OrdersScreen.isPaid(o);
+  static bool isDue(Map o) => OrdersScreen.isDue(o);
+
+  /// تاريخ الطلب بتوقيت الكويت (الخادم يحفظ UTC)
+  static DateTime? kuwaitDay(Object? v) {
+    final raw = v?.toString() ?? '';
+    if (raw.isEmpty) return null;
+    final t = DateTime.tryParse(raw.contains('T') || raw.endsWith('Z') ? raw : '${raw.replaceFirst(' ', 'T')}Z');
+    if (t == null) return null;
+    final k = t.toUtc().add(const Duration(hours: 3));
+    return DateTime.utc(k.year, k.month, k.day);
+  }
+
+  static DateTime todayKuwait() {
+    final k = DateTime.now().toUtc().add(const Duration(hours: 3));
+    return DateTime.utc(k.year, k.month, k.day);
+  }
 
   Future<Map<String, dynamic>> _load(int page) async {
     final api = apiOf(context);
-    if (pay.isEmpty) return api.get('admin/orders', _query(page));
-    // الخادم قد لا يدعم فلتر الدفع: نجمع صفحات حتى 15 نتيجة
+    if (pay.isEmpty && !widget.todayOnly) return api.get('admin/orders', _query(page));
+    // الخادم لا يدعم فلتر الدفع ولا التاريخ: نجمع صفحات حتى 15 نتيجة (الأحدث أولاً)
     if (page == 1) _srv = 1;
+    final day = todayKuwait();
     final out = <Map<String, dynamic>>[];
     Map<String, dynamic> r = {};
     var pages = 1;
-    for (var i = 0; i < 6 && out.length < 15; i++) {
+    var older = false; // وصلنا لطلبات قبل اليوم
+    for (var i = 0; i < 6 && out.length < 15 && !older; i++) {
       r = await api.get('admin/orders', _query(_srv));
       pages = (r['pages'] as num?)?.toInt() ?? 1;
       for (final e in ((r['orders'] ?? []) as List).whereType<Map>()) {
-        if (pay == 'paid' ? isPaid(e) : isDue(e)) out.add(Map<String, dynamic>.from(e));
+        if (widget.todayOnly) {
+          final d = kuwaitDay(e['created_at']);
+          if (d != null && d.isBefore(day)) {
+            older = true;
+            continue;
+          }
+        }
+        if (pay.isNotEmpty && !(pay == 'paid' ? isPaid(e) : isDue(e))) continue;
+        out.add(Map<String, dynamic>.from(e));
       }
       _srv++;
       if (_srv > pages) break;
     }
-    return {...r, 'orders': out, 'page': page, 'pages': _srv > pages ? page : page + 1};
+    final done = older || _srv > pages;
+    return {...r, 'orders': out, 'page': page, 'pages': done ? page : page + 1};
   }
 
   @override
@@ -83,7 +119,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('orders'))),
+      appBar: AppBar(title: Text(widget.title ?? context.tr('orders'))),
       // طلب جديد = بيع جديد في نقطة البيع
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('new_order_pos'),

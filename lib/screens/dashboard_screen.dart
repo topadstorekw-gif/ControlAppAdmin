@@ -36,6 +36,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
   Future<Map<String, dynamic>> fetch() async {
     final api = apiOf(context);
     final r = await api.get('dashboard', {'days': days});
+    final due = _storeDue(api); // بالتوازي مع بيانات المحل
     // مبيعات اليوم = المتجر + المحل (نقطة البيع)، إلا إذا جمعها الخادم مسبقاً
     final t = Map<String, dynamic>.from((r['today'] ?? {}) as Map);
     if (t['pos'] == null) {
@@ -53,7 +54,32 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
         }
       } on ApiException catch (_) {}
     }
+    r['store_due'] = await due;
     return r;
+  }
+
+  /// مجموع طلبات المتجر غير المدفوعة (الخادم لا يعطيه مباشرة): آخر 200 طلب، بالتوازي
+  static Future<num?> _storeDue(ApiClient api) async {
+    try {
+      num sum = 0;
+      void add(Map r) {
+        for (final o in ((r['orders'] ?? []) as List).whereType<Map>()) {
+          if (OrdersScreen.isDue(o)) sum += (o['total'] as num?) ?? 0;
+        }
+      }
+
+      final first = await api.get('admin/orders', {'page': 1});
+      add(first);
+      final pages = math.min(((first['pages'] as num?) ?? 1).toInt(), 8);
+      for (final r in await Future.wait([
+        for (var p = 2; p <= pages; p++) api.get('admin/orders', {'page': p}),
+      ])) {
+        add(r);
+      }
+      return sum;
+    } on ApiException catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -85,7 +111,12 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
             ),
             FadeSlideIn(index: 1, child: _NewSaleCard(onDone: reload)),
             FadeSlideIn(index: 2, child: _attention(counts)),
-            if (s.role == 'owner' || s.role == 'manager') PosDashCard(data: d['pos_today'] is Map ? Map<String, dynamic>.from(d['pos_today'] as Map) : null),
+            if (s.role == 'owner' || s.role == 'manager')
+              PosDashCard(
+                data: d['pos_today'] is Map ? Map<String, dynamic>.from(d['pos_today'] as Map) : null,
+                today: d['today'] is Map ? Map<String, dynamic>.from(d['today'] as Map) : null,
+                storeDue: d['store_due'] as num?,
+              ),
             FadeSlideIn(
               index: 3,
               child: Padding(
@@ -378,7 +409,6 @@ class _NewSaleCard extends StatelessWidget {
                       'بيع جديد',
                       style: TextStyle(color: Brand.navy, fontSize: 18, fontWeight: FontWeight.w800),
                     ),
-                    Text('نقطة البيع في المحل', style: TextStyle(color: Brand.navy2, fontSize: 12.5)),
                   ],
                 ),
               ),

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:control_app_admin/screens/dashboard_screen.dart';
+import 'package:control_app_admin/screens/orders_screen.dart';
 import 'package:control_app_admin/screens/pos/expenses_screen.dart';
 import 'package:control_app_admin/screens/pos/pos_core.dart';
 import 'package:control_app_admin/screens/pos/pos_customers_screen.dart';
@@ -889,9 +891,10 @@ void main() {
     expect(find.byKey(const Key('edit_cost')), findsNothing);
   });
 
-  testWidgets('الرئيسية: مبيعات اليوم ← فواتير اليوم، والآجل ← الفواتير المستحقة', (t) async {
+  testWidgets('الرئيسية: مبيعات اليوم والمستحق = المتجر + المحل ← الطلبات', (t) async {
     await phone(t);
     final env = TestEnv(role: 'owner');
+    String at(Duration ago) => DateTime.now().toUtc().subtract(ago).toIso8601String();
     env.server
       ..on(
         'GET',
@@ -899,27 +902,92 @@ void main() {
         (_) => {
           'today': {
             'revenue': 50,
-            'net_profit': 9,
             'pos': {'count': 3, 'revenue': 35.0},
           },
           'receivables': 12.5,
         },
       )
-      ..on('GET', '$base/sales', (_) => {'sales': [], 'summary': {}, 'page': 1, 'pages': 1});
-    await t.pumpWidget(env.wrap(const Scaffold(body: PosDashCard())));
+      ..on(
+        'GET',
+        '/api/mobile/admin/orders',
+        (_) => {
+          'orders': [
+            {'id': 1, 'number': '111111', 'status': 'new', 'payment_status': 'pending', 'customer': 'سارة', 'total': 7.5, 'created_at': at(Duration.zero)},
+            {'id': 9, 'kind': 'pos', 'source': 'pos', 'number': 'P-9', 'status': 'completed', 'payment_status': 'paid', 'customer': 'محل', 'total': 4, 'created_at': at(Duration.zero)},
+            {'id': 2, 'number': '222222', 'status': 'completed', 'payment_status': 'pending', 'customer': 'قديم', 'total': 3, 'created_at': at(const Duration(days: 3))},
+          ],
+          'page': 1,
+          'pages': 1,
+          'counts': {'all': 3},
+          'channels': [],
+        },
+      );
+    await t.pumpWidget(env.wrap(const Scaffold(body: PosDashCard(today: {'sales': 80.0, 'orders': 5}, storeDue: 7.5))));
     await t.pumpAndSettle();
-    expect(find.text('ربح اليوم'), findsNothing);
-    expect(find.text('35.000 د.ك'), findsOneWidget);
-    expect(find.text('12.500 د.ك'), findsOneWidget);
+    expect(find.text('80.000 د.ك'), findsOneWidget); // المتجر + المحل
+    expect(find.text('20.000 د.ك'), findsOneWidget); // 12.5 آجل المحل + 7.5 المتجر
+    expect(find.text('المستحق'), findsOneWidget);
     await t.tap(find.byKey(const Key('dash_pos_today')));
     await t.pumpAndSettle();
-    expect(find.text('فواتير اليوم'), findsOneWidget);
-    expect(env.server.requests.last.url.queryParameters['date'], today());
-    Navigator.of(t.element(find.text('فواتير اليوم'))).pop();
+    expect(find.text('مبيعات اليوم'), findsWidgets);
+    expect(find.textContaining('سارة'), findsOneWidget);
+    expect(find.textContaining('قديم'), findsNothing); // ليس من اليوم
+    expect(env.server.requests.last.url.queryParameters['with_pos'], '1');
+    Navigator.of(t.element(find.byType(OrdersScreen))).pop();
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('dash_pos_due')));
     await t.pumpAndSettle();
-    expect(find.text('الفواتير المستحقة'), findsOneWidget);
-    expect(env.server.calls('GET', '$base/sales').last.url.queryParameters['pay'], 'due');
+    expect(find.text('الطلبات المستحقة'), findsOneWidget);
+    expect(find.textContaining('سارة'), findsOneWidget);
+    expect(find.textContaining('قديم'), findsOneWidget);
+    expect(find.textContaining('محل'), findsNothing); // مدفوعة
+  });
+
+  testWidgets('الرئيسية: بدون «نقطة البيع في المحل»، والمستحق يجمع طلبات المتجر غير المدفوعة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '/api/mobile/dashboard',
+        (_) => {
+          'today': {'sales': 10.0, 'orders': 2},
+          'counts': {},
+          'series': [],
+          'previous': [],
+        },
+      )
+      ..on(
+        'GET',
+        '$base/reports/today',
+        (_) => {
+          'today': {
+            'pos': {'count': 1, 'revenue': 5.0},
+          },
+          'receivables': 2.0,
+        },
+      )
+      ..on(
+        'GET',
+        '/api/mobile/admin/orders',
+        (req) => {
+          'orders': [
+            {'id': 1, 'status': 'new', 'payment_status': 'pending', 'total': 4.0},
+            {'id': 2, 'status': 'cancelled', 'payment_status': 'pending', 'total': 50.0},
+            {'id': 3, 'status': 'completed', 'payment_status': 'paid', 'total': 9.0},
+          ],
+          'page': int.parse(req.url.queryParameters['page'] ?? '1'),
+          'pages': 2,
+        },
+      );
+    await t.pumpWidget(env.wrap(DashboardScreen(onOpenTab: (_) {})));
+    await t.pumpAndSettle();
+    expect(find.text('بيع جديد'), findsOneWidget);
+    expect(find.text('نقطة البيع في المحل'), findsNothing);
+    final tiles = find.byKey(const Key('dash_pos_today'));
+    await t.ensureVisible(tiles);
+    expect(find.descendant(of: tiles, matching: find.text('15.000 د.ك')), findsOneWidget); // 10 + 5
+    // 2 آجل المحل + 4 × صفحتين من المتجر (الملغي والمدفوع لا يُحسبان)
+    expect(find.descendant(of: find.byKey(const Key('dash_pos_due')), matching: find.text('10.000 د.ك')), findsOneWidget);
   });
 }
