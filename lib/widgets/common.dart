@@ -325,7 +325,12 @@ class _PagedListState extends State<PagedList> {
   @override
   void initState() {
     super.initState();
-    if (widget.controller.page == 0) widget.controller.refresh();
+    // بعد أول إطار: التحميل يُبلغ المستمعين، ولا يجوز ذلك أثناء البناء
+    if (widget.controller.page == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.controller.page == 0 && !widget.controller.loading) widget.controller.refresh();
+      });
+    }
   }
 
   @override

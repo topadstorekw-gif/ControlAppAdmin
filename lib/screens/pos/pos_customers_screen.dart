@@ -1,0 +1,366 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api_client.dart';
+import '../../core/format.dart';
+import '../../core/nav.dart';
+import '../../core/theme.dart';
+import '../../widgets/common.dart';
+import 'pos_core.dart';
+import 'sales_screen.dart';
+
+/// عملاء المحل والآجل (منفصلون تماماً عن عملاء المتجر)
+class PosCustomersScreen extends StatefulWidget {
+  const PosCustomersScreen({super.key});
+
+  @override
+  State<PosCustomersScreen> createState() => _PosCustomersScreenState();
+}
+
+class _PosCustomersScreenState extends State<PosCustomersScreen> {
+  String q = '';
+  bool due = false;
+  late final ctl = PagedController((page) => Pos.get(context, 'customers', {'q': q, 'page': page, if (due) 'due': 1}), key: 'customers');
+
+  @override
+  void initState() {
+    super.initState();
+    ctl.refresh();
+  }
+
+  @override
+  void dispose() {
+    ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('عملاء المحل')),
+    floatingActionButton: FloatingActionButton.extended(
+      key: const Key('add_pos_customer'),
+      onPressed: () async {
+        if (await editPosCustomer(context, null) != null) ctl.refresh();
+      },
+      icon: const Icon(Icons.person_add_rounded),
+      label: const Text('عميل جديد'),
+    ),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: SearchField(
+            hint: 'الاسم أو الجوال',
+            onChanged: (v) {
+              q = v;
+              ctl.refresh();
+            },
+          ),
+        ),
+        FilterChips(
+          options: const [('all', 'الكل', null), ('due', 'عليهم آجل', null)],
+          value: due ? 'due' : 'all',
+          onChanged: (v) {
+            setState(() => due = v == 'due');
+            ctl.refresh();
+          },
+        ),
+        Expanded(
+          child: ListenableBuilder(
+            listenable: ctl,
+            builder: (context, _) => PagedList(
+              controller: ctl,
+              emptyIcon: Icons.people_outline_rounded,
+              header: n(ctl.meta['due_total']) > 0
+                  ? StatGrid([
+                      StatBox('عدد العملاء', '${ctl.meta['total'] ?? 0}', icon: Icons.people_rounded, color: Brand.teal),
+                      StatBox('إجمالي الآجل', money(ctl.meta['due_total']), icon: Icons.schedule_rounded, color: Brand.red),
+                    ])
+                  : null,
+              itemBuilder: (context, c) => Card(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: ListTile(
+                  key: Key('pc_${c['id']}'),
+                  leading: CircleAvatar(
+                    backgroundColor: Brand.teal.withValues(alpha: .15),
+                    child: Text(
+                      (c['name'] ?? '?').toString().characters.firstOrNull ?? '?',
+                      style: const TextStyle(color: Brand.teal, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  title: Text((c['name'] ?? '').toString().isEmpty ? c['phone'].toString() : c['name'].toString()),
+                  subtitle: Text('${c['phone']} · ${c['count'] ?? 0} فاتورة · ${money(c['spent'])}'),
+                  trailing: n(c['due']) > 0
+                      ? Text(
+                          money(c['due']),
+                          style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w800),
+                        )
+                      : null,
+                  onTap: () async {
+                    await push(context, PosCustomerScreen(id: n(c['id']).toInt()));
+                    ctl.refresh();
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// إضافة/تعديل عميل محل: POST customers {phone, name, email, address, notes}
+Future<Map<String, dynamic>?> editPosCustomer(BuildContext context, Map<String, dynamic>? c) async {
+  final phone = TextEditingController(text: c?['phone']?.toString() ?? '');
+  final name = TextEditingController(text: c?['name']?.toString() ?? '');
+  final email = TextEditingController(text: c?['email']?.toString() ?? '');
+  final address = TextEditingController(text: c?['address']?.toString() ?? '');
+  final notes = TextEditingController(text: c?['notes']?.toString() ?? '');
+  final ok = await sheet<bool>(
+    context,
+    title: c == null ? 'عميل جديد' : 'تعديل العميل',
+    builder: (ctx, set) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Field(phone, 'رقم الجوال', phone: true, hint: '8 أرقام للكويت'),
+        Field(name, 'الاسم'),
+        Field(email, 'البريد (اختياري)'),
+        Field(address, 'العنوان', lines: 2),
+        Field(notes, 'ملاحظات', lines: 2),
+        FilledButton(key: const Key('pc_save'), onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return null;
+  final r = await Pos.run(
+    context,
+    Pos.post(context, 'customers', {'phone': phone.text.trim(), 'name': name.text.trim(), 'email': email.text.trim(), 'address': address.text.trim(), 'notes': notes.text.trim()}),
+  );
+  return r == null ? null : mapOf(r['customer']);
+}
+
+class PosCustomerScreen extends StatefulWidget {
+  const PosCustomerScreen({super.key, required this.id});
+
+  final int id;
+
+  @override
+  State<PosCustomerScreen> createState() => _PosCustomerScreenState();
+}
+
+class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
+  @override
+  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'customers/${widget.id}');
+
+  Map<String, dynamic> get c => mapOf(data?['customer']).isNotEmpty ? mapOf(data?['customer']) : (data ?? {});
+
+  @override
+  Widget build(BuildContext context) {
+    final due = n(c['due']);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text((c['name'] ?? '').toString().isEmpty ? 'العميل' : c['name'].toString()),
+        actions: [
+          if (data != null)
+            IconButton(
+              tooltip: 'تعديل',
+              onPressed: () async {
+                if (await editPosCustomer(context, c) != null) reload();
+              },
+              icon: const Icon(Icons.edit_rounded),
+            ),
+        ],
+      ),
+      body: body((d) {
+        final pos = mapOf(c['pos']);
+        final sales = listOf(d['sales'] ?? c['sales']);
+        final products = listOf(d['products'] ?? c['products']);
+        return ListView(
+          padding: const EdgeInsets.only(top: 12, bottom: 40),
+          children: [
+            SectionCard(
+              child: Column(
+                children: [
+                  KV('الجوال', c['phone']?.toString() ?? ''),
+                  if ((c['email'] ?? '').toString().isNotEmpty) KV('البريد', c['email'].toString()),
+                  if ((c['address'] ?? '').toString().isNotEmpty) KV('العنوان', c['address'].toString()),
+                  if ((c['notes'] ?? '').toString().isNotEmpty) KV('ملاحظات', c['notes'].toString()),
+                  KV('عميل منذ', Fmt.date(c['created_at'], time: false)),
+                ],
+              ),
+            ),
+            StatGrid([
+              StatBox('الفواتير', '${pos['count'] ?? 0}', icon: Icons.receipt_rounded, color: Brand.teal),
+              StatBox('المشتريات', money(c['total_spent'] ?? pos['total']), icon: Icons.payments_rounded, color: Brand.green),
+              StatBox('آخر زيارة', Fmt.date(pos['last'], time: false), icon: Icons.event_rounded, color: Brand.blue),
+              StatBox('الآجل', money(due), icon: Icons.schedule_rounded, color: due > 0 ? Brand.red : Brand.green),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (due > 0) FilledButton.icon(key: const Key('pc_pay'), onPressed: _pay, icon: const Icon(Icons.payments_rounded), label: const Text('تحصيل آجل')),
+                  if (due > 0) OutlinedButton.icon(key: const Key('pc_remind'), onPressed: _remind, icon: const Icon(Icons.chat_rounded), label: const Text('تذكير واتساب')),
+                  OutlinedButton.icon(
+                    onPressed: () => push(context, StatementScreen(path: 'customers/${widget.id}/statement', title: 'كشف حساب ${c['name'] ?? ''}')),
+                    icon: const Icon(Icons.description_outlined),
+                    label: const Text('كشف الحساب'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => push(context, SalesScreen(customerId: widget.id)),
+                    icon: const Icon(Icons.receipt_long_rounded),
+                    label: const Text('كل الفواتير'),
+                  ),
+                ],
+              ),
+            ),
+            if (sales.isNotEmpty)
+              SectionCard(
+                title: 'آخر الفواتير',
+                icon: Icons.receipt_long_rounded,
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                child: Column(
+                  children: [
+                    for (final s in sales.take(15))
+                      Line(
+                        '${s['number']}',
+                        sub: '${Fmt.date(s['at'])}${s['status'] == 'void' ? ' · ملغاة' : ''}${n(s['due']) > 0 ? ' · باقي ${moneyShort(s['due'])}' : ''}',
+                        amount: money(s['total']),
+                        amountColor: s['status'] == 'void' ? Brand.red : null,
+                        onTap: () => push(context, SaleDetailScreen(id: n(s['id']).toInt())),
+                      ),
+                  ],
+                ),
+              ),
+            if (products.isNotEmpty)
+              SectionCard(
+                title: 'ماذا اشترى',
+                icon: Icons.shopping_bag_outlined,
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                child: Column(
+                  children: [for (final p in products.take(20)) Line(p['name'].toString(), sub: Fmt.date(p['last'], time: false), amount: '× ${p['qty']}')],
+                ),
+              ),
+          ],
+        );
+      }),
+    );
+  }
+
+  Future<void> _pay() async {
+    final amount = TextEditingController(text: moneyShort(c['due']).replaceAll(',', ''));
+    var method = 'cash';
+    final ok = await sheet<bool>(
+      context,
+      title: 'تحصيل من العميل',
+      builder: (ctx, set) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Choice<String>(
+            options: [
+              for (final m in ['cash', 'knet', 'card', 'bank', 'link']) (m, Pos.method(m), Pos.methodIcon(m)),
+            ],
+            value: method,
+            onChanged: (v) => set(() => method = v),
+          ),
+          const SizedBox(height: 12),
+          Field(amount, 'المبلغ', number: true),
+          FilledButton(key: const Key('pc_pay_ok'), onPressed: () => Navigator.pop(ctx, true), child: const Text('تحصيل')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (await Pos.run(context, Pos.post(context, 'customers/${widget.id}/pay', {'method': method, 'amount': dbl(amount.text) ?? 0})) != null) reload();
+  }
+
+  Future<void> _remind() async {
+    final r = await Pos.run(context, Pos.post(context, 'customers/${widget.id}/remind', {}), toastOk: false);
+    if (r == null) return;
+    if (r['wa_link'] != null) {
+      await Pos.open(r['wa_link'].toString());
+    } else {
+      toast(r['message']?.toString() ?? 'تم إرسال التذكير.');
+    }
+  }
+}
+
+/// كشف حساب (عميل أو مورد): rows[{date, label/title, debit, credit, balance}]
+class StatementScreen extends StatefulWidget {
+  const StatementScreen({super.key, required this.path, required this.title, this.rowsKey = 'rows'});
+
+  final String path;
+  final String title;
+  final String rowsKey;
+
+  @override
+  State<StatementScreen> createState() => _StatementScreenState();
+}
+
+class _StatementScreenState extends State<StatementScreen> with Loader {
+  @override
+  Future<Map<String, dynamic>> fetch() => Pos.get(context, widget.path);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: body((d) {
+      final rows = listOf(d[widget.rowsKey]);
+      final cs = Theme.of(context).colorScheme;
+      return ListView(
+        padding: const EdgeInsets.only(top: 12, bottom: 40),
+        children: [
+          if (d['balance'] != null) StatGrid([StatBox('الرصيد', money(d['balance']), icon: Icons.account_balance_wallet_rounded, color: n(d['balance']) > 0 ? Brand.red : Brand.green)], columns: 1),
+          if (rows.isEmpty) const EmptyView(icon: Icons.description_outlined, text: 'لا توجد حركات'),
+          for (final r in rows)
+            Card(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text((r['label'] ?? r['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          Text(Fmt.date(r['date'], time: false), style: TextStyle(color: cs.outline, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (n(r['debit']) > 0)
+                          Text(
+                            '+ ${money(r['debit'])}',
+                            style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w700),
+                          ),
+                        if (n(r['credit']) > 0)
+                          Text(
+                            '- ${money(r['credit'])}',
+                            style: const TextStyle(color: Brand.green, fontWeight: FontWeight.w700),
+                          ),
+                        Text('الرصيد ${moneyShort(r['balance'])}', style: TextStyle(color: cs.outline, fontSize: 12)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+    }),
+  );
+}
+
+/// يحمّل قائمة كاملة مرة واحدة (للقوائم المنسدلة)
+Future<List<Map<String, dynamic>>> loadList(BuildContext context, String path, String key, [Map<String, dynamic>? q]) async {
+  try {
+    return listOf((await Pos.get(context, path, q))[key]);
+  } on ApiException catch (e) {
+    toast(e.message, error: true);
+    return [];
+  }
+}

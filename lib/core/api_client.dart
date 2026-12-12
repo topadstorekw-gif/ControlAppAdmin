@@ -32,6 +32,9 @@ class ApiClient {
   String lang = 'ar';
   void Function()? onUnauthorized;
 
+  /// رؤوس إضافية (مثل X-POS-User لجلسة الكاشير في نقطة البيع)
+  final Map<String, String> extraHeaders = {};
+
   static const timeout = Duration(seconds: 25);
 
   /// يقبل https فقط (http مسموح فقط للتطوير المحلي)
@@ -73,6 +76,7 @@ class ApiClient {
     'X-Requested-With': 'ControlAppAdmin',
     if (token != null) 'Authorization': 'Bearer $token',
     'X-Admin-Token': ?token,
+    ...extraHeaders,
   };
 
   Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) => _send('GET', path, query: query);

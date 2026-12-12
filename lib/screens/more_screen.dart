@@ -16,6 +16,10 @@ import 'settings/whatsapp_screen.dart';
 import 'marketing/bio_screen.dart';
 import 'marketing/coupons_screen.dart';
 import 'marketing/seo_screen.dart';
+import 'pos/pos_customers_screen.dart';
+import 'pos/pos_hub_screen.dart';
+import 'pos/sales_screen.dart';
+import 'pos/sell_screen.dart';
 import 'reviews_screen.dart';
 import 'settings/activity_screen.dart';
 import 'settings/appearance_screen.dart';
@@ -121,6 +125,12 @@ class MoreScreen extends StatelessWidget {
               ),
             ),
           ),
+          group(l.t('pos_shop'), [
+            tile(Icons.storefront_rounded, 'pos', const PosHubScreen(), color: Brand.teal),
+            tile(Icons.point_of_sale_rounded, 'pos_sell', const SellScreen(), color: Brand.green),
+            tile(Icons.receipt_long_rounded, 'pos_sales', const SalesScreen(), color: Brand.blue),
+            tile(Icons.people_alt_rounded, 'pos_customers', const PosCustomersScreen(), color: Brand.orange),
+          ]),
           group(l.t('management'), [
             tile(Icons.star_rounded, 'reviews', const ReviewsScreen(), badge: sync.pendingReviews, color: Brand.orange),
             tile(Icons.insights_rounded, 'activity', const ActivityScreen(), show: s.can('activity_view'), color: const Color(0xFF0891B2)),

@@ -13,6 +13,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
 import 'orders_screen.dart';
+import 'pos/pos_hub_screen.dart';
 import 'products_screen.dart';
 import 'reviews_screen.dart';
 import 'settings/store_status_screen.dart';
@@ -66,6 +67,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
               child: _StoreStatusCard(status: st, canEdit: s.can('store_status_edit'), onChanged: reload),
             ),
             FadeSlideIn(index: 2, child: _attention(counts)),
+            if (s.role == 'owner' || s.role == 'manager') const PosDashCard(),
             FadeSlideIn(
               index: 3,
               child: Padding(

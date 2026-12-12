@@ -14,6 +14,15 @@
   تنبيه خارج أوقات التوصيل (الإعدادات ← الشحن، `delivery_hours` ضمن PUT admin/settings)، سلايدر الرئيسية (`catalog/slider_screen.dart`، GET/PUT admin/slider).
 - واتساب والرسائل كاملة (`settings/whatsapp_screen.dart`، GET/PUT admin/notifications + evolution status/connect/logout + test-whatsapp)،
   وشاشة مستقلة لأوقات التوصيل (`settings/delivery_hours_screen.dart`) في قائمة الإعدادات ورابط لها من الشحن.
+- **نقطة البيع كاملة** (`lib/screens/pos/`، واجهات `admin/systempos/*` — المرجع `docs/POS_API.md` في مستودع matjari):
+  `pos_core.dart` (Pos.get/post…: 423 `pin_required` ← نافذة PIN ثم `X-POS-User` في `ApiClient.extraHeaders`؛ 503 `systempos_not_ready` ← «تحديث الآن»)،
+  `pos_hub_screen.dart` (الصفحة الرئيسية للمحل + `PosDashCard` في الرئيسية للمالك والمدير)، `sell_screen.dart` (Cart، الدفع: shop/cod × مدفوع/غير مدفوع،
+  `unpaid`/`cod`، below_cost ← override للمشرف، المعلّقة)، `sales_screen.dart`، `pos_customers_screen.dart`، `purchases_screen.dart` (الموردين + المشتريات)،
+  `expenses_screen.dart`، `reports_screen.dart`، `stock_screen.dart`، `pos_settings_screen.dart` (الإعدادات، الكاشيرية، النشاط، البحث). نصوص نقطة البيع عربية فقط.
+  في القائمة: المزيد ← «المحل». + التحرير السريع للمنتج (PATCH admin/products/{id}/quick مع SKU) من أيقونة القلم في قائمة المنتجات.
+  **محذوف بطلب المالك ولا يُضاف:** الصيانة، الاستلام والتوصيل، المناديب، الوردية والدرج، صفحة الحسابات، تقرير Z، ملصقات الرف، الجملة، عروض الأسعار،
+  الحجز والعربون، الشحنات القادمة، اقتراح الطلب، الجرد، سعر محل منفصل. كل فاتورة `kind=sale`.
+  قارئ الباركود بالكاميرا غير مضاف (يحتاج مكتبة + إذن الكاميرا)؛ القارئ البلوتوث يعمل في خانة البحث.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)
 مكتبة الوسائط ورفع الصور (ومنها إضافة شرائح جديدة للسلايدر)، أقسام الصفحة الرئيسية، محتوى الصفحات (المحرر).

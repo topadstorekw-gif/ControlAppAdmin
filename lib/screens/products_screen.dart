@@ -146,7 +146,8 @@ class _ProductTile extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 4),
-                    Row(
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           Fmt.money(p['price'] as num?, ar: ar),
@@ -176,6 +177,15 @@ class _ProductTile extends StatelessWidget {
               ),
               if (canEdit)
                 IconButton(
+                  key: Key('quick_${p['id']}'),
+                  tooltip: context.l.isAr ? 'تحرير سريع' : 'Quick edit',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () async {
+                    if (await showQuickEdit(context, p)) onChanged();
+                  },
+                ),
+              if (canEdit)
+                IconButton(
                   tooltip: context.tr('add_stock'),
                   icon: const Icon(Icons.add_box_outlined),
                   onPressed: () async {
@@ -189,6 +199,64 @@ class _ProductTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// التحرير السريع: السعر، سعر الخصم، التكلفة، الكمية، SKU ← PATCH admin/products/{id}/quick (السعر نفسه للمتجر والمحل)
+Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
+  final ar = context.l.isAr;
+  String s(dynamic v) => v == null ? '' : (v is num ? v.toString() : v.toString());
+  final onSale = p['compare_at_price'] != null;
+  final price = TextEditingController(text: s(onSale ? p['compare_at_price'] : p['price']));
+  final sale = TextEditingController(text: onSale ? s(p['price']) : '');
+  final cost = TextEditingController(text: s(p['cost']));
+  final stock = TextEditingController(text: s(p['stock'] ?? 0));
+  final sku = TextEditingController(text: s(p['sku']));
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (c) {
+      Widget f(TextEditingController ctl, String label, {bool decimal = true, bool text = false, Key? key}) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          key: key,
+          controller: ctl,
+          keyboardType: text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal),
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
+      return Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(p['name'].toString(), style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            f(price, ar ? 'سعر البيع (المتجر والمحل)' : 'Price (store & shop)', key: const Key('quick_price')),
+            f(sale, ar ? 'سعر الخصم (اختياري)' : 'Sale price (optional)'),
+            f(cost, ar ? 'التكلفة (اختياري)' : 'Cost (optional)'),
+            f(stock, ar ? 'الكمية' : 'Quantity', decimal: false, key: const Key('quick_stock')),
+            f(sku, 'SKU', text: true),
+            FilledButton(key: const Key('quick_save'), onPressed: () => Navigator.pop(c, true), child: Text(c.tr('save'))),
+          ],
+        ),
+      );
+    },
+  );
+  if (ok != true || !context.mounted) return false;
+  double? d(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.'));
+  final r = await run(
+    apiOf(context).patch('admin/products/${p['id']}/quick', {
+      'price': d(price),
+      'sale_price': sale.text.trim().isEmpty ? '' : d(sale),
+      if (cost.text.trim().isNotEmpty) 'cost': d(cost),
+      'stock_qty': int.tryParse(stock.text.trim()),
+      'sku': sku.text.trim(),
+    }),
+  );
+  return r != null;
 }
 
 /// نافذة المخزون: إضافة كمية / خصم / تحديد الكمية + حد التنبيه
