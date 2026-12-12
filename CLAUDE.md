@@ -44,7 +44,7 @@ message (يدعم {from} و{to}), countries:["KW"] (فارغة = الكل), show
 - PUT admin/orders/{id}/shipment `{shipment: {carrier, name? (مطلوب لـ other), number? (مطلوب لغير courier إلا مع url), url?} | null, notify?}`.
 - POST admin/orders/{id}/status يقبل `shipment` بنفس الشكل عند status=shipped. أخطاء التحقق في error.fields (shipment.number ...).
 
-## مصدر الطلب (متجر matjari 558335e — يحتاج «تحديث الآن» في المتجر)
+## مصدر الطلب (نُفِّذ — `lib/screens/order_origin.dart`: ChannelBadge + OriginCard، وفلتر القناة في orders_screen؛ متجر matjari 558335e يحتاج «تحديث الآن»)
 - GET admin/orders: كل صف فيه `source` (web|android|ios)، `channel`، `channel_label` (null للتطبيق والمباشر). فلتر جديد `?channel=` يقبل android|ios أو قناة
   (google, google_ads, tiktok, instagram, snapchat, facebook, whatsapp, x, youtube, bio, referral, direct…). الاستجابة فيها `channels` [{code,label,count}] لآخر 30 يوماً
   لبناء قائمة الفلتر. `q` يقبل رقم IP.

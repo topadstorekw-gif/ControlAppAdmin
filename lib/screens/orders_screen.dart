@@ -16,6 +16,7 @@ import '../widgets/common.dart';
 import 'customers_screen.dart';
 import 'home_shell.dart';
 import 'order_edit_screen.dart';
+import 'order_origin.dart';
 import 'shipment.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class OrdersScreen extends StatefulWidget {
 
 class _OrdersScreenState extends State<OrdersScreen> {
   String status = '';
+  String channel = '';
   String q = '';
   late final PagedController ctl;
   int _seen = 0;
@@ -34,7 +36,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   @override
   void initState() {
     super.initState();
-    ctl = PagedController((page) => apiOf(context).get('admin/orders', {'page': page, 'status': status, 'q': q}), key: 'orders');
+    ctl = PagedController((page) => apiOf(context).get('admin/orders', {'page': page, 'status': status, 'q': q, 'channel': channel}), key: 'orders');
   }
 
   @override
@@ -86,6 +88,29 @@ class _OrdersScreenState extends State<OrdersScreen> {
               );
             },
           ),
+          // مصدر الطلب: أندرويد/آيفون أو القناة (جوجل، إنستغرام، واتساب…) — من المتجر الأحدث فقط
+          ListenableBuilder(
+            listenable: ctl,
+            builder: (context, _) {
+              final chans = ctl.meta['channels'];
+              if (chans is! List) return const SizedBox.shrink();
+              final ar = context.l.isAr;
+              return FilterChips(
+                key: const Key('channel_filter'),
+                value: channel,
+                options: [
+                  ('', ar ? 'كل المصادر' : 'All sources', null),
+                  ('android', ar ? 'أندرويد' : 'Android', null),
+                  ('ios', ar ? 'آيفون' : 'iPhone', null),
+                  for (final c in chans.whereType<Map>()) (c['code'].toString(), c['label'].toString(), (c['count'] as num?)?.toInt()),
+                ],
+                onChanged: (v) {
+                  setState(() => channel = v);
+                  ctl.refresh();
+                },
+              );
+            },
+          ),
           Expanded(
             child: PagedList(
               controller: ctl,
@@ -129,10 +154,17 @@ class OrderTile extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text('#${o['number']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        const SizedBox(width: 8),
-                        StatusChip(o['status'].toString(), dense: true),
-                        const Spacer(),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('#${o['number']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                              StatusChip(o['status'].toString(), dense: true),
+                            ],
+                          ),
+                        ),
                         Text(
                           Fmt.ago(o['created_at'], ar: ar),
                           style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
@@ -140,7 +172,12 @@ class OrderTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('${Fmt.countryFlag(o['country']?.toString())} ${o['customer'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Row(
+                      children: [
+                        Expanded(child: Text('${Fmt.countryFlag(o['country']?.toString())} ${o['customer'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        ChannelBadge(order: o),
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Row(
                       children: [
@@ -414,6 +451,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
             ),
             if (o['shipment'] is Map || const ['processing', 'shipped', 'completed'].contains(o['status']) || o['carriers'] is List)
               ShipmentCard(order: o, onEdit: _editShipment, canEdit: s.can('orders_status')),
+            if (o['origin'] is Map) OriginCard(origin: Map<String, dynamic>.from(o['origin'] as Map)),
             SectionCard(
               title: context.tr('customer'),
               icon: Icons.person_outline_rounded,
