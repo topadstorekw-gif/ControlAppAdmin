@@ -888,4 +888,38 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('edit_cost')), findsNothing);
   });
+
+  testWidgets('الرئيسية: مبيعات اليوم ← فواتير اليوم، والآجل ← الفواتير المستحقة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '$base/reports/today',
+        (_) => {
+          'today': {
+            'revenue': 50,
+            'net_profit': 9,
+            'pos': {'count': 3, 'revenue': 35.0},
+          },
+          'receivables': 12.5,
+        },
+      )
+      ..on('GET', '$base/sales', (_) => {'sales': [], 'summary': {}, 'page': 1, 'pages': 1});
+    await t.pumpWidget(env.wrap(const Scaffold(body: PosDashCard())));
+    await t.pumpAndSettle();
+    expect(find.text('ربح اليوم'), findsNothing);
+    expect(find.text('35.000 د.ك'), findsOneWidget);
+    expect(find.text('12.500 د.ك'), findsOneWidget);
+    await t.tap(find.byKey(const Key('dash_pos_today')));
+    await t.pumpAndSettle();
+    expect(find.text('فواتير اليوم'), findsOneWidget);
+    expect(env.server.requests.last.url.queryParameters['date'], today());
+    Navigator.of(t.element(find.text('فواتير اليوم'))).pop();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('dash_pos_due')));
+    await t.pumpAndSettle();
+    expect(find.text('الفواتير المستحقة'), findsOneWidget);
+    expect(env.server.calls('GET', '$base/sales').last.url.queryParameters['pay'], 'due');
+  });
 }

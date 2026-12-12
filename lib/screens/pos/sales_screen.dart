@@ -10,12 +10,18 @@ import 'pos_core.dart';
 
 /// فواتير المحل: فلاتر (الكل، مدفوعة، مستحقة، عند الاستلام، ملغاة)، ربح كل فاتورة، تحديد/تحديد الكل بالمجموع
 class SalesScreen extends StatefulWidget {
-  const SalesScreen({super.key, this.customerId, this.filter = ''});
+  const SalesScreen({super.key, this.customerId, this.filter = '', this.date, this.title});
 
   final int? customerId;
 
   /// فلتر البداية: paid | due | cod | void
   final String filter;
+
+  /// فواتير يوم واحد (YYYY-MM-DD)
+  final String? date;
+
+  /// عنوان الصفحة (افتراضياً «فواتير المحل»)
+  final String? title;
 
   @override
   State<SalesScreen> createState() => _SalesScreenState();
@@ -30,6 +36,7 @@ class _SalesScreenState extends State<SalesScreen> {
       'q': q,
       'page': page,
       'customer_id': widget.customerId,
+      'date': widget.date,
       if (filter == 'void') 'status': 'void',
       if (filter == 'paid' || filter == 'due' || filter == 'cod') 'pay': filter,
     }),
@@ -66,7 +73,7 @@ class _SalesScreenState extends State<SalesScreen> {
       final hasProfit = ctl.items.any((s) => s.containsKey('profit'));
       return Scaffold(
         appBar: AppBar(
-          title: Text(selected.isEmpty ? 'فواتير المحل' : '${selected.length} محددة'),
+          title: Text(selected.isEmpty ? (widget.title ?? 'فواتير المحل') : '${selected.length} محددة'),
           actions: [
             if (selected.isNotEmpty) IconButton(tooltip: 'إلغاء التحديد', onPressed: () => setState(selected.clear), icon: const Icon(Icons.close_rounded)),
             IconButton(

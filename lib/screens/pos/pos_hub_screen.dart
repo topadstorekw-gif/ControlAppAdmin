@@ -237,28 +237,106 @@ class _PosDashCardState extends State<PosDashCard> {
 
   @override
   Widget build(BuildContext context) {
-    final t = mapOf(d?['today']);
-    return SectionCard(
-      title: 'المحل (نقطة البيع)',
-      icon: Icons.storefront_rounded,
-      trailing: TextButton(key: const Key('dash_pos_open'), onPressed: () => push(context, const PosHubScreen()), child: const Text('فتح')),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    if (d == null) return const SizedBox.shrink();
+    final t = mapOf(d!['today']);
+    final pos = mapOf(t['pos']);
+    final todaySales = pos.isNotEmpty ? pos['revenue'] : t['revenue'];
+    final count = pos['count'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Row(
         children: [
-          if (d != null)
-            Row(
-              children: [
-                Expanded(child: StatBox('مبيعات اليوم', money(t['revenue']), color: Brand.teal)),
-                const SizedBox(width: 8),
-                Expanded(child: StatBox('ربح اليوم', money(t['net_profit']), color: Brand.green)),
-                const SizedBox(width: 8),
-                Expanded(child: StatBox('الآجل', money(d!['receivables']), color: Brand.red)),
-              ],
+          Expanded(
+            child: _DashTile(
+              key: const Key('dash_pos_today'),
+              label: 'مبيعات اليوم',
+              sub: count == null ? 'فواتير المحل' : '$count فاتورة في المحل',
+              value: money(todaySales),
+              icon: Icons.receipt_long_rounded,
+              color: Brand.teal,
+              onTap: () async {
+                await push(context, SalesScreen(date: today(), title: 'فواتير اليوم'));
+                _load();
+              },
             ),
-          if (d != null) const SizedBox(height: 10),
-          FilledButton.icon(key: const Key('dash_pos_sell'), onPressed: () => push(context, const SellScreen()), icon: const Icon(Icons.point_of_sale_rounded), label: const Text('بيع جديد')),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _DashTile(
+              key: const Key('dash_pos_due'),
+              label: 'الآجل',
+              sub: 'مستحق على العملاء',
+              value: money(d!['receivables']),
+              icon: Icons.hourglass_bottom_rounded,
+              color: n(d!['receivables']) > 0 ? Brand.red : Brand.green,
+              onTap: () async {
+                await push(context, const SalesScreen(filter: 'due', title: 'الفواتير المستحقة'));
+                _load();
+              },
+            ),
+          ),
         ],
       ),
     );
   }
+}
+
+/// مربع قابل للضغط في الرئيسية (مبيعات اليوم / الآجل)
+class _DashTile extends StatelessWidget {
+  const _DashTile({super.key, required this.label, required this.sub, required this.value, required this.icon, required this.color, required this.onTap});
+
+  final String label, sub, value;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color.withValues(alpha: .08),
+    borderRadius: BorderRadius.circular(18),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: color.withValues(alpha: .25)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(color: color, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, size: 18, color: color),
+              ],
+            ),
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                value,
+                style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w900),
+              ),
+            ),
+            Text(
+              sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.outline),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
