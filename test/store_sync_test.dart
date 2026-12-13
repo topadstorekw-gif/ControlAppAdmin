@@ -743,7 +743,7 @@ void main() {
           ],
         },
       )
-      ..on('GET', '/api/mobile/admin/products', (_) => {'products': [], 'page': 1, 'pages': 1, 'total': 0});
+      ..on('GET', '/api/mobile/admin/products', (r) => {'products': [], 'page': 1, 'pages': 1, 'total': r.url.queryParameters['brand'] == '1' ? 2 : 0});
     await t.pumpWidget(env.wrap(const ProductsScreen()));
     await t.pumpAndSettle();
     // الأكثر منتجات أولاً، والعلامة بدون منتجات لا تظهر
@@ -751,6 +751,11 @@ void main() {
     expect(t.getTopLeft(find.byKey(const Key('brand_2'))).dx, greaterThan(t.getTopLeft(find.byKey(const Key('brand_1'))).dx)); // RTL
     await tap(t, find.byKey(const Key('brand_1')));
     expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters['brand'], '1');
+    // سوني فيها 3 والقائمة رجعت 2 ← منتج مخفي من اللوحة: رابط يعرضه بفلتر hidden_dash
+    await tap(t, find.byKey(const Key('brand_hidden')));
+    expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters, containsPair('filter', 'hidden_dash'));
+    expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters['brand'], '1');
+    await tap(t, find.descendant(of: find.byKey(const Key('product_filter')), matching: find.text('الكل')));
     await tap(t, find.byKey(const Key('brand_1'))); // ضغطة ثانية = إلغاء
     expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters.containsKey('brand'), isFalse);
     await tap(t, find.byKey(const Key('brand_filter')));
