@@ -873,6 +873,28 @@ void main() {
     expect(b['cost'], '7.5');
   });
 
+  testWidgets('منتج جديد: مسح SKU بالكاميرا', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    productSkuScanner = (_) async => '6901234567890';
+    addTearDown(() => productSkuScanner = null);
+    env.server
+      ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+      ..on(
+        'POST',
+        '/api/mobile/admin/products',
+        (_) => {
+          'message': 'تم',
+          'product': {'id': 9},
+        },
+      );
+    await t.pumpWidget(env.wrap(const ProductEditScreen()));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('pe_sku_scan')));
+    expect(find.text('6901234567890'), findsOneWidget);
+  });
+
   testWidgets('تحرير المنتج: الموظف لا يرى التكلفة', (t) async {
     await phone(t);
     final env = TestEnv(role: 'staff');

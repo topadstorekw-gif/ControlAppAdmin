@@ -19,6 +19,7 @@ class Brand {
   static const red = Color(0xFFB12704);
   static const amber = Color(0xFFB25E00);
   static const blue = Color(0xFF0B5CAD);
+  static const purple = Color(0xFF6B4FBB);
 
   /// تدرّج الهيدر مثل تطبيق أمازون (فيروزي ← نعناعي) والنص عليه كحلي
   static const header = LinearGradient(colors: [Color(0xFF7FD4E0), Color(0xFF9EE3D6), Color(0xFFB7EBCB)], begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd);

@@ -15,6 +15,7 @@ import 'reports_screen.dart';
 import 'sales_screen.dart';
 import 'sell_screen.dart';
 import 'stock_screen.dart';
+import 'used_screen.dart';
 
 /// الصفحة الرئيسية لنقطة البيع (المحل): بيع جديد + الفواتير + العملاء + المشتريات + التقارير…
 class PosHubScreen extends StatefulWidget {
@@ -123,6 +124,7 @@ class _PosHubScreenState extends State<PosHubScreen> with Loader {
         tile('reports', Icons.insights_rounded, 'تقارير الشركة', Brand.green, const ReportsScreen(), show: manage),
         tile('stock', Icons.inventory_2_rounded, 'المخزون والحركات', Brand.amber, const StockScreen(), show: manage, sub: o.isEmpty ? null : 'منخفض ${o['low'] ?? 0} · نفد ${o['out'] ?? 0}'),
         tile('serials', Icons.qr_code_2_rounded, 'IMEI / السيريال', Brand.link, const StockScreen(initial: 2), show: manage),
+        tile('used', Icons.phone_android_rounded, 'الأجهزة المستعملة', Brand.purple, const UsedDevicesScreen()),
         tile('settings', Icons.tune_rounded, 'إعدادات المحل', Brand.slate, const PosSettingsScreen(), show: manage),
         tile('cashiers', Icons.badge_rounded, 'الكاشيرية', Brand.sun, const CashiersScreen(), show: manage),
       ];
@@ -316,6 +318,7 @@ class PosShortcuts extends StatelessWidget {
     ('reports', Icons.insights_rounded, 'التقارير', Brand.green),
     ('stock', Icons.inventory_2_rounded, 'المخزون', Brand.amber),
     ('serials', Icons.qr_code_2_rounded, 'IMEI', Brand.link),
+    ('used', Icons.phone_android_rounded, 'المستعمل', Brand.purple),
     ('settings', Icons.tune_rounded, 'الإعدادات', Brand.slate),
     ('cashiers', Icons.badge_rounded, 'الكاشيرية', Brand.sun),
   ];
@@ -329,6 +332,7 @@ class PosShortcuts extends StatelessWidget {
     'reports' => const ReportsScreen(),
     'stock' => const StockScreen(),
     'serials' => const StockScreen(initial: 2),
+    'used' => const UsedDevicesScreen(),
     'settings' => const PosSettingsScreen(),
     _ => const CashiersScreen(),
   };
@@ -367,10 +371,10 @@ class PosShortcuts extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             GridView.count(
-              crossAxisCount: 5,
+              crossAxisCount: 4,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: .9,
+              childAspectRatio: 1.05,
               children: [
                 for (final (key, icon, label, color) in items)
                   InkWell(

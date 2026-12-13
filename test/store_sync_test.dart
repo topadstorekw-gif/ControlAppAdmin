@@ -7,6 +7,7 @@ import 'package:control_app_admin/screens/pos/reports_screen.dart';
 import 'package:control_app_admin/screens/pos/sales_screen.dart';
 import 'package:control_app_admin/screens/pos/sell_screen.dart';
 import 'package:control_app_admin/screens/pos/stock_screen.dart';
+import 'package:control_app_admin/screens/pos/used_screen.dart';
 import 'package:control_app_admin/screens/products_screen.dart';
 import 'package:control_app_admin/widgets/common.dart';
 
@@ -502,6 +503,73 @@ void main() {
     await t.pumpAndSettle();
     await tap(t, find.byKey(const Key('cashier_save')));
     expect(env.server.bodyOf(env.server.calls('POST', '$base/cashiers').single)['admin_id'], 9);
+  });
+
+  testWidgets('الأجهزة المستعملة: القائمة + إضافة جهاز بسيريال ممسوح وصورة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    usedScanner = (_) async => '356789012345678';
+    usedImagePicker = (_) async => (Uint8List.fromList([1, 2]), 'p.jpg');
+    addTearDown(() {
+      usedScanner = null;
+      usedImagePicker = null;
+    });
+    env.server
+      ..on(
+        'GET',
+        '$base/used',
+        (_) => {
+          'devices': [
+            {
+              'id': 4,
+              'variant_id': 40,
+              'name': 'آيفون 13',
+              'ram': '4GB',
+              'serials': ['A1'],
+              'available': ['A1'],
+              'sold': [],
+              'price': 150.0,
+              'cost': 120.0,
+              'stock': 1,
+              'date': '2026-12-13',
+            },
+          ],
+          'summary': {'count': 1, 'sell': 150.0, 'capital': 120.0},
+        },
+      )
+      ..on(
+        'POST',
+        '/api/mobile/admin/media',
+        (_) => {
+          'file': {'id': 77},
+        },
+      )
+      ..on(
+        'POST',
+        '$base/used',
+        (_) => {
+          'message': 'تمت إضافة الجهاز.',
+          'device': {'id': 5},
+        },
+      );
+    await t.pumpWidget(env.wrap(const UsedDevicesScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('آيفون 13'), findsOneWidget);
+    expect(find.text('A1'), findsOneWidget);
+    await t.tap(find.byKey(const Key('used_add')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('used_image')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('تصوير الجهاز'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('used_name')), 'سامسونج S22');
+    await t.enterText(find.byKey(const Key('used_cost')), '٩٠');
+    await t.enterText(find.byKey(const Key('used_price')), '120');
+    await tap(t, find.byKey(const Key('used_scan')));
+    await tap(t, find.byKey(const Key('used_save')));
+    final b = env.server.bodyOf(env.server.calls('POST', '$base/used').single);
+    expect(b, {'name': 'سامسونج S22', 'ram': '', 'cost': 90.0, 'price': 120.0, 'qty': 1, 'serials': '356789012345678', 'media_id': 77});
+    expect(find.byKey(const Key('used_add')), findsOneWidget);
   });
 
   testWidgets('المنتجات: فلتر «فيها تكلفة» مع الملخص والتكلفة تحت السعر', (t) async {

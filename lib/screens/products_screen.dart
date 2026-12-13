@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
 import 'pos/reports_screen.dart';
+import 'pos/scan_screen.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key, this.initialStock = ''});
@@ -236,6 +237,10 @@ class _ProductTile extends StatelessWidget {
   }
 }
 
+/// للاختبارات: بديل ماسح الكاميرا لخانة SKU
+@visibleForTesting
+Future<String?> Function(BuildContext context)? productSkuScanner;
+
 /// التحرير السريع: السعر، سعر الخصم، التكلفة، الكمية، SKU ← PATCH admin/products/{id}/quick (السعر نفسه للمتجر والمحل)
 Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
   final ar = context.l.isAr;
@@ -252,14 +257,14 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
     showDragHandle: true,
     useSafeArea: true,
     builder: (c) {
-      Widget f(TextEditingController ctl, String label, {bool decimal = true, bool text = false, Key? key}) => Padding(
+      Widget f(TextEditingController ctl, String label, {bool decimal = true, bool text = false, Key? key, Widget? suffix}) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: TextField(
           key: key,
           controller: ctl,
           keyboardType: text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal),
           inputFormatters: numFmt(text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal)),
-          decoration: InputDecoration(labelText: label),
+          decoration: InputDecoration(labelText: label, suffixIcon: suffix),
         ),
       );
       return Padding(
@@ -274,7 +279,21 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
             f(sale, ar ? 'سعر الخصم (اختياري)' : 'Sale price (optional)'),
             f(cost, ar ? 'التكلفة (اختياري)' : 'Cost (optional)'),
             f(stock, ar ? 'الكمية' : 'Quantity', decimal: false, key: const Key('quick_stock')),
-            f(sku, 'SKU', text: true),
+            f(
+              sku,
+              'SKU',
+              text: true,
+              key: const Key('quick_sku'),
+              suffix: IconButton(
+                key: const Key('quick_sku_scan'),
+                tooltip: ar ? 'مسح بالكاميرا' : 'Scan',
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                onPressed: () async {
+                  final v = await (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(c);
+                  if (v != null && v.isNotEmpty) sku.text = v;
+                },
+              ),
+            ),
             FilledButton(key: const Key('quick_save'), onPressed: () => Navigator.pop(c, true), child: Text(c.tr('save'))),
           ],
         ),
@@ -702,7 +721,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   @override
   Widget build(BuildContext context) {
     final ar = context.l.isAr;
-    Widget field(String k, String label, {bool req = false, TextInputType? kb, int lines = 1, TextDirection? dir}) => Padding(
+    Widget field(String k, String label, {bool req = false, TextInputType? kb, int lines = 1, TextDirection? dir, Widget? suffix}) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
         controller: f[k],
@@ -710,7 +729,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         inputFormatters: numFmt(kb),
         maxLines: lines,
         textDirection: dir,
-        decoration: InputDecoration(labelText: label + (req ? ' *' : '')),
+        decoration: InputDecoration(labelText: label + (req ? ' *' : ''), suffixIcon: suffix),
         validator: req
             ? (v) => (v ?? '').trim().isEmpty ? label : null
             // الخادم لا يمسح SKU المحفوظ إذا أُرسل فارغاً
@@ -787,7 +806,22 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                   ),
                   Row(
                     children: [
-                      Expanded(child: field('sku', context.tr('sku'), dir: TextDirection.ltr)),
+                      Expanded(
+                        child: field(
+                          'sku',
+                          context.tr('sku'),
+                          dir: TextDirection.ltr,
+                          suffix: IconButton(
+                            key: const Key('pe_sku_scan'),
+                            tooltip: ar ? 'مسح بالكاميرا' : 'Scan',
+                            icon: const Icon(Icons.qr_code_scanner_rounded, color: Brand.teal),
+                            onPressed: () async {
+                              final v = await (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(context);
+                              if (v != null && v.isNotEmpty) setState(() => f['sku']!.text = v);
+                            },
+                          ),
+                        ),
+                      ),
                       const SizedBox(width: 10),
                       Expanded(child: field('weight_kg', context.tr('weight'), kb: const TextInputType.numberWithOptions(decimal: true))),
                     ],
