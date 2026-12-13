@@ -829,4 +829,19 @@ void main() {
     await tap(t, find.descendant(of: find.byKey(const Key('cp_kind')), matching: find.text('المنتجات')));
     expect(find.descendant(of: find.byKey(const Key('cp_total')), matching: find.text('10.000 د.ك')), findsOneWidget);
   });
+  testWidgets('المنتجات: زر الباركود في البحث يفتح الكاميرا ويبحث بالرمز', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    productSkuScanner = (_) async => '6291234567890';
+    addTearDown(() => productSkuScanner = null);
+    env.server
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+      ..on('GET', '/api/mobile/admin/products', (_) => {'products': [], 'page': 1, 'pages': 1, 'total': 0});
+    await t.pumpWidget(env.wrap(const ProductsScreen()));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('search_scan')));
+    expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters['q'], '6291234567890');
+    expect(find.text('6291234567890'), findsOneWidget);
+    expect(find.byKey(const Key('search_scan')), findsNothing); // صار زر المسح ✕
+  });
 }

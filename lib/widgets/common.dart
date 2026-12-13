@@ -383,10 +383,13 @@ class _PagedListState extends State<PagedList> {
 
 /// شريط بحث مع تأخير بسيط أثناء الكتابة
 class SearchField extends StatefulWidget {
-  const SearchField({super.key, required this.hint, required this.onChanged});
+  const SearchField({super.key, required this.hint, required this.onChanged, this.onScan});
 
   final String hint;
   final ValueChanged<String> onChanged;
+
+  /// زر الباركود (الكاميرا): يرجع الرمز الممسوح فيُكتب في البحث ويُبحث فوراً
+  final Future<String?> Function()? onScan;
 
   @override
   State<SearchField> createState() => _SearchFieldState();
@@ -406,7 +409,21 @@ class _SearchFieldState extends State<SearchField> {
         hintText: widget.hint,
         prefixIcon: const Icon(Icons.search_rounded),
         suffixIcon: ctl.text.isEmpty
-            ? null
+            ? (widget.onScan == null
+                  ? null
+                  : IconButton(
+                      key: const Key('search_scan'),
+                      tooltip: 'مسح باركود',
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      onPressed: () async {
+                        final code = (await widget.onScan!())?.trim();
+                        if (code == null || code.isEmpty || !mounted) return;
+                        ctl.text = code;
+                        _seq++;
+                        setState(() {});
+                        widget.onChanged(code);
+                      },
+                    ))
             : IconButton(
                 icon: const Icon(Icons.close_rounded),
                 onPressed: () {

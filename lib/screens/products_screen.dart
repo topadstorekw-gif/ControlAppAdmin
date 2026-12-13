@@ -227,7 +227,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
       body: Column(
         children: [
           SearchField(
-            hint: context.tr('search_products'),
+            hint: context.l.isAr ? 'ابحث بالاسم أو SKU أو الباركود' : context.tr('search_products'),
+            onScan: () => (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(context),
             onChanged: (v) {
               q = v;
               ctl.refresh();
