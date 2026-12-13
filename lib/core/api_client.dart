@@ -112,20 +112,26 @@ class ApiClient {
   }
 
   /// رفع ملف (multipart) — مثل صورة/PDF فاتورة المورد
-  Future<Map<String, dynamic>> upload(String path, String field, List<int> bytes, String filename) => _send('POST', path, file: http.MultipartFile.fromBytes(field, bytes, filename: filename));
+  Future<Map<String, dynamic>> upload(String path, String field, List<int> bytes, String filename, {Map<String, String>? fields}) => _send(
+    'POST',
+    path,
+    file: http.MultipartFile.fromBytes(field, bytes, filename: filename),
+    fields: fields,
+  );
 
   Future<Map<String, dynamic>> post(String path, [Object? body]) => _send('POST', path, body: body);
   Future<Map<String, dynamic>> put(String path, [Object? body]) => _send('PUT', path, body: body);
   Future<Map<String, dynamic>> patch(String path, [Object? body]) => _send('PATCH', path, body: body);
   Future<Map<String, dynamic>> delete(String path, [Object? body]) => _send('DELETE', path, body: body);
 
-  Future<Map<String, dynamic>> _send(String method, String path, {Map<String, dynamic>? query, Object? body, http.MultipartFile? file}) async {
+  Future<Map<String, dynamic>> _send(String method, String path, {Map<String, dynamic>? query, Object? body, http.MultipartFile? file, Map<String, String>? fields}) async {
     if (baseUrl.isEmpty) throw ApiException('اكتب رابط المتجر أولاً.');
     if (!isSecure(baseUrl)) throw ApiException('يجب أن يبدأ رابط المتجر بـ https:// لحماية بياناتك.');
     final http.BaseRequest req;
     if (file != null) {
       req = http.MultipartRequest(method, uri(path, query))
         ..headers.addAll({..._headers}..remove('Content-Type'))
+        ..fields.addAll(fields ?? {})
         ..files.add(file);
     } else {
       req = http.Request(method, uri(path, query))..headers.addAll(_headers);

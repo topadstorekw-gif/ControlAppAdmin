@@ -1,4 +1,5 @@
 import 'package:control_app_admin/screens/catalog/brands_screen.dart';
+import 'package:control_app_admin/screens/catalog/product_images.dart';
 import 'package:control_app_admin/screens/orders_screen.dart';
 import 'package:control_app_admin/screens/pos/pos_settings_screen.dart';
 import 'package:control_app_admin/screens/pos/purchase_files.dart';
@@ -11,6 +12,7 @@ import 'package:control_app_admin/screens/pos/used_screen.dart';
 import 'package:control_app_admin/screens/products_screen.dart';
 import 'package:control_app_admin/widgets/common.dart';
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -643,5 +645,82 @@ void main() {
     await t.pumpAndSettle();
     expect(env.server.bodyOf(env.server.calls('PUT', '/api/mobile/admin/orders/5/delivery-cost').single)['delivery_cost'], 1.5);
     expect(find.textContaining('0.500'), findsOneWidget);
+  });
+  testWidgets('صور المنتج: اختيار مجلد أو إنشاء جديد ← رفع الصور ← تُحفظ مع المنتج', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    ProductImagesEditor.lastFolder = null;
+    ProductImagesEditor.debugPicker = (src) async => [
+      (Uint8List.fromList([1, 2, 3]), 'a.jpg'),
+      (Uint8List.fromList([4, 5]), 'b.jpg'),
+    ];
+    addTearDown(() => ProductImagesEditor.debugPicker = null);
+    var n = 100;
+    env.server
+      ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+      ..on(
+        'GET',
+        '/api/mobile/admin/media',
+        (_) => {
+          'folders': [],
+          'files': [],
+          'all_folders': [
+            {'id': 3, 'parent_id': null, 'name': 'سماعات'},
+            {'id': 4, 'parent_id': 3, 'name': 'سوني'},
+          ],
+        },
+      )
+      ..on(
+        'POST',
+        '/api/mobile/admin/media/folders',
+        (_) => {
+          'folder': {'id': 9, 'name': 'شواحن'},
+        },
+      )
+      ..on('POST', '/api/mobile/admin/media', (_) {
+        n++;
+        return {
+          'file': {'id': n, 'url': '/storage/media/$n.jpg', 'thumb': '/storage/media/t$n.jpg', 'alt': 'شاحن'},
+        };
+      })
+      ..on(
+        'POST',
+        '/api/mobile/admin/products',
+        (_) => {
+          'message': 'تم',
+          'product': {'id': 1},
+        },
+      );
+    await t.pumpWidget(env.wrap(const ProductEditScreen()));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField).first, 'شاحن');
+    await tap(t, find.byKey(const Key('img_add')));
+    await tap(t, find.byKey(const Key('img_gallery')));
+    // المجلدات الموجودة تظهر (الفرعي تحت أبيه) + إنشاء مجلد جديد
+    expect(find.byKey(const Key('folder_3')), findsOneWidget);
+    expect(find.byKey(const Key('folder_4')), findsOneWidget);
+    await tap(t, find.byKey(const Key('folder_new')));
+    await t.enterText(find.byType(TextField).last, 'شواحن');
+    await t.tap(find.text('حفظ').last);
+    await t.pumpAndSettle();
+    expect(env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/media/folders').single), {'name': 'شواحن'});
+    final ups = env.server.calls('POST', '/api/mobile/admin/media');
+    expect(ups, hasLength(2));
+    expect(ups.first.body, contains('name="folder_id"\r\n\r\n9'));
+    expect(utf8.decode(ups.first.bodyBytes), allOf(contains('name="alt"'), contains('\r\n\r\nشاحن\r\n')));
+    expect(find.text('صور المنتج (2)'), findsOneWidget);
+    expect(find.text('الرئيسية'), findsOneWidget);
+    expect(ProductImagesEditor.lastFolder, 9);
+    // الثانية تصبح الرئيسية
+    await tap(t, find.byKey(const Key('img_1')));
+    await tap(t, find.byKey(const Key('img_main')));
+    await t.enterText(find.byType(TextFormField).at(3), '5');
+    await tap(t, find.text('حفظ').last);
+    final body = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products').single);
+    expect(body['images'], [
+      {'url': '/storage/media/102.jpg', 'media_id': 102, 'alt': 'شاحن'},
+      {'url': '/storage/media/101.jpg', 'media_id': 101, 'alt': 'شاحن'},
+    ]);
   });
 }

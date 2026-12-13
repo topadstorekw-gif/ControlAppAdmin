@@ -9,6 +9,7 @@ import '../core/nav.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'catalog/product_images.dart';
 import 'home_shell.dart';
 import 'pos/reports_screen.dart';
 import 'pos/scan_screen.dart';
@@ -800,6 +801,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
                 ),
               ),
+            ProductImagesEditor(
+              images: ((p['images'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+              altOf: () => c('name_ar').text.trim(),
+              onChanged: (l) => setState(() => p['images'] = l),
+            ),
             SectionCard(
               title: context.tr('product_details'),
               child: Column(

@@ -82,10 +82,14 @@
     و`co_cust_edit` في الدفع) ← `editCartCustomer` (GET customers/{id} ثم editPosCustomer ← POST customers) ويُحدّث العنوان في السلة فيُرسل مع الفاتورة.
   - المنتجات: بطاقة «رأس المال» (`products_capital`) من `capital {value, units, missing_cost}` في admin/products (كل الصفحات حسب البحث/الفلتر، للمالك والمدير)
     + رابط «⚠️ N بدون تكلفة» (`capital_missing`) يفتح فلتر no_cost. (متجر matjari b2d11f1)
+  - صور المنتج في الإضافة/التعديل (`catalog/product_images.dart`: `ProductImagesEditor` أعلى ProductEditScreen): تصوير / من الصور (عدة) / من مكتبة الوسائط
+    (`MediaLibraryScreen(select)`: GET admin/media?folder=). قبل الرفع `pickMediaFolder` يعرض المجلدات (all_folders شجرياً) أو «مجلد جديد» ← POST admin/media/folders
+    {name, parent_id?}، والمجلد الأخير يُتذكّر. الرفع POST admin/media (multipart file + folder_id + alt = اسم المنتج) ← {url, thumb, media_id, alt}؛ الأولى رئيسية،
+    ضغطة ← «اجعلها الرئيسية»/إزالة، سحب مطوّل لإعادة الترتيب، حد 20. `ApiClient.upload(..., fields:)`. `ProductImagesEditor.debugPicker` للاختبارات.
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)
-مكتبة الوسائط ورفع الصور (ومنها إضافة شرائح جديدة للسلايدر)، أقسام الصفحة الرئيسية، محتوى الصفحات (المحرر).
+إدارة مكتبة الوسائط (حذف/إعادة تسمية) وإضافة شرائح جديدة للسلايدر (رفع صور المنتج موجود)، أقسام الصفحة الرئيسية، محتوى الصفحات (المحرر).
 
 ## مرجع واجهات الخادم للميزات الأخيرة
 
