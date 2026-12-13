@@ -10,6 +10,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import 'pos_core.dart';
+import 'purchase_browse.dart';
 import 'purchase_files.dart';
 
 const supplierMethods = {'cash': 'كاش', 'knet': 'كي نت', 'bank': 'تحويل بنكي', 'other': 'أخرى'};
@@ -873,6 +874,18 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
     });
   }
 
+  Future<void> _browse() async {
+    final picked = await Navigator.of(context).push<List<Map<String, dynamic>>>(MaterialPageRoute(builder: (_) => PurchaseProductPicker(added: {for (final l in lines) l.p['variant_id']})));
+    if (picked == null || picked.isEmpty || !mounted) return;
+    setState(() {
+      for (final p in picked.reversed) {
+        if (lines.any((l) => l.p['variant_id'] == p['variant_id'])) continue;
+        lines.insert(0, _PLine({...p, 'price_now': p['price']}, cost: p['cost'] == null ? null : n(p['cost']).toDouble()));
+      }
+    });
+    toast('أُضيف ${picked.length} منتج — عدّل الكميات والتكلفة.');
+  }
+
   double get subtotal => lines.fold(0.0, (a, l) => a + l.total);
   double get extrasTotal => extras.fold(0.0, (a, e) => a + (dbl(e.$2.text) ?? 0));
   double get total => subtotal + extrasTotal - (dbl(discount.text) ?? 0);
@@ -971,6 +984,10 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
             onChanged: _search,
             decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'ابحث عن منتج لإضافته (الاسم أو الباركود)'),
           ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(key: const Key('pu_browse'), onPressed: _browse, icon: const Icon(Icons.grid_view_rounded), label: const Text('تصفّح كل المنتجات (حسب العلامة أو القسم)')),
+          ),
           for (final p in results)
             ListTile(
               key: Key('pu_res_${p['variant_id']}'),
@@ -988,7 +1005,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
                 border: Border.all(color: cs.outlineVariant),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Text('ابحث وأضف المنتجات للفاتورة', textAlign: TextAlign.center),
+              child: const Text('ابحث أو تصفّح المنتجات وأضفها للفاتورة', textAlign: TextAlign.center),
             ),
           for (final l in lines) _lineCard(l),
           const SizedBox(height: 8),

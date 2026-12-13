@@ -376,6 +376,48 @@ void main() {
     expect(find.byKey(const Key('att_a1.pdf')), findsNothing);
   });
 
+  testWidgets('فاتورة شراء: تصفّح المنتجات حسب العلامة وتحديد الكل ثم إضافتها', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '$base/suppliers', (_) => {'suppliers': []})
+      ..on(
+        'GET',
+        '$base/sell/boot',
+        (_) => {
+          'brands': [
+            {'id': 7, 'name': 'سوني'},
+          ],
+          'categories': [
+            {'id': 3, 'name': 'ألعاب', 'parent_id': null},
+          ],
+        },
+      )
+      ..on('GET', '$base/sell/products', (r) {
+        final brand = r.url.queryParameters['brand'];
+        final list = brand == '7' ? [product(1, cost: 5), product(2)] : [product(1, cost: 5), product(2), product(3)];
+        return {'products': list, 'total': list.length, 'page': 1, 'pages': 1};
+      });
+    await t.pumpWidget(env.wrap(const PurchaseEditor()));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('pu_browse')));
+    expect(find.byKey(const Key('pb_3')), findsOneWidget);
+    t.widget<FilterChips>(find.byKey(const Key('pb_brands'))).onChanged('7');
+    await t.pumpAndSettle();
+    expect(env.server.requests.last.url.queryParameters['brand'], '7');
+    expect(find.byKey(const Key('pb_3')), findsNothing);
+    await t.tap(find.byKey(const Key('pb_all')));
+    await t.pumpAndSettle();
+    expect(find.text('إضافة 2 للفاتورة'), findsOneWidget);
+    await t.tap(find.byKey(const Key('pb_2')));
+    await t.pumpAndSettle();
+    expect(find.text('إضافة 1 للفاتورة'), findsOneWidget);
+    await t.tap(find.byKey(const Key('pb_done')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('pl_cost_1')), findsOneWidget);
+    expect(find.byKey(const Key('pl_cost_2')), findsNothing);
+  });
+
   testWidgets('المنتجات: فلتر «فيها تكلفة» مع الملخص والتكلفة تحت السعر', (t) async {
     await phone(t);
     final env = TestEnv(role: 'owner');

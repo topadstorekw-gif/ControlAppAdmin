@@ -61,6 +61,8 @@
   - مرفقات فاتورة الشراء (`purchase_files.dart`: `PurchaseAttachments` + `PurchaseFileView`): تصوير/من الصور (image_picker) أو PDF (file_picker)،
     رفع `POST purchases/files` (multipart حقل file، ≤10MB) ثم `POST purchases/{id}/files {attachments:[{file,name}]}` بالقائمة كاملة (حد 10)،
     العرض من `GET purchases/files/{file}` (خاص بالتوكن). في صفحة الفاتورة يُحفظ فوراً، وفي المحرر بعد حفظ الفاتورة. أذونات الكاميرا والصور في Info.plist.
+  - تصفّح المنتجات في فاتورة الشراء (`purchase_browse.dart`: `PurchaseProductPicker`، زر `pu_browse` في المحرر): فلتر العلامة والقسم (من sell/boot)
+    + بحث + تمرير لا نهائي (`sell/products?brand&category&q&page&per=60`)، اختيار متعدد و«تحديد الكل» (يحمّل باقي الصفحات حتى 600)، المضاف مسبقاً معطّل.
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)
