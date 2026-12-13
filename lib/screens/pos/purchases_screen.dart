@@ -10,6 +10,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import 'pos_core.dart';
+import 'purchase_files.dart';
 
 const supplierMethods = {'cash': 'كاش', 'knet': 'كي نت', 'bank': 'تحويل بنكي', 'other': 'أخرى'};
 
@@ -665,10 +666,23 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
                   children: [for (final x in pays) Line(x['method_label']?.toString() ?? '', sub: '${x['paid_on'] ?? ''} ${x['note'] ?? ''}', amount: money(x['amount']))],
                 ),
               ),
+            PurchaseAttachments(files: listOf(p['attachments']), onChanged: _saveFiles),
           ],
         );
       }),
     );
+  }
+
+  Future<bool> _saveFiles(List<Map<String, dynamic>> l) async {
+    final r = await Pos.run(context, Pos.post(context, 'purchases/${widget.id}/files', {'attachments': attachmentsBody(l)}));
+    if (r == null || !mounted) return false;
+    setState(
+      () => data = {
+        ...?data,
+        'purchase': {...p, 'attachments': r['attachments'] ?? l},
+      },
+    );
+    return true;
   }
 
   Future<void> _edit() async {
@@ -788,11 +802,14 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
   List<Map<String, dynamic>> results = [];
   Timer? _t;
   bool busy = false;
+  List<Map<String, dynamic>> files = [];
+  bool filesChanged = false;
 
   @override
   void initState() {
     super.initState();
     final p = widget.purchase;
+    files = listOf(p?['attachments']);
     supplier = p == null ? widget.supplierId : (p['supplier_id'] == null ? null : n(p['supplier_id']).toInt());
     if (p != null) {
       ref.text = p['supplier_ref']?.toString() ?? '';
@@ -888,7 +905,12 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
     if (!mounted) return;
     setState(() => busy = false);
     if (r == null) return;
-    final pid = mapOf(r['purchase'])['id'];
+    final pid = mapOf(r['purchase'])['id'] ?? id;
+    if (filesChanged && pid != null) {
+      final fr = await Pos.run(context, Pos.post(context, 'purchases/$pid/files', {'attachments': attachmentsBody(files)}));
+      if (!mounted) return;
+      if (fr == null) toast('حُفظت الفاتورة لكن لم تُحفظ المرفقات، أضفها من صفحة الفاتورة.', error: true);
+    }
     if (id == null && pid != null) {
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => PurchaseScreen(id: n(pid).toInt())));
     } else {
@@ -990,6 +1012,16 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
           ),
           Field(discount, 'خصم المورد', number: true, onChanged: (_) => setState(() {})),
           Field(notes, 'ملاحظات', lines: 2),
+          PurchaseAttachments(
+            files: files,
+            onChanged: (l) async {
+              setState(() {
+                files = l;
+                filesChanged = true;
+              });
+              return true;
+            },
+          ),
           Card(
             color: Brand.teal.withValues(alpha: .08),
             child: Padding(

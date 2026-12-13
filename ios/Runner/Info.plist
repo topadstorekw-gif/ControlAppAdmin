@@ -29,6 +29,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>لتصوير فاتورة المورد وإرفاقها في فاتورة الشراء.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>لاختيار صورة فاتورة المورد وإرفاقها في فاتورة الشراء.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>

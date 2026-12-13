@@ -58,6 +58,9 @@
   - رسالة الشكر بعد التحصيل يرسلها المتجر: `paidThanksSheet(path: 'sales/{id}/thanks' | 'customers/{id}/thanks')` ← `{sent}` أو `{wa_link}`.
   - حذف للمالك: sales/bulk-delete (شريط التحديد)، customers/bulk-delete (ضغط مطوّل + تحديد الكل) و DELETE customers/{id}، purchases/{id}/purge و purchases/bulk-delete.
   - المنتجات: فلتر «فيها تكلفة»/«بدون تكلفة» (`filter=has_cost|no_cost`) + `cost_summary` + التكلفة تحت السعر؛ زر «مبيعات المنتج» في صفحة المنتج.
+  - مرفقات فاتورة الشراء (`purchase_files.dart`: `PurchaseAttachments` + `PurchaseFileView`): تصوير/من الصور (image_picker) أو PDF (file_picker)،
+    رفع `POST purchases/files` (multipart حقل file، ≤10MB) ثم `POST purchases/{id}/files {attachments:[{file,name}]}` بالقائمة كاملة (حد 10)،
+    العرض من `GET purchases/files/{file}` (خاص بالتوكن). في صفحة الفاتورة يُحفظ فوراً، وفي المحرر بعد حفظ الفاتورة. أذونات الكاميرا والصور في Info.plist.
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)

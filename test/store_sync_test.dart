@@ -1,4 +1,5 @@
 import 'package:control_app_admin/screens/orders_screen.dart';
+import 'package:control_app_admin/screens/pos/purchase_files.dart';
 import 'package:control_app_admin/screens/pos/purchases_screen.dart';
 import 'package:control_app_admin/screens/pos/reports_screen.dart';
 import 'package:control_app_admin/screens/pos/sales_screen.dart';
@@ -6,6 +7,9 @@ import 'package:control_app_admin/screens/pos/sell_screen.dart';
 import 'package:control_app_admin/screens/pos/stock_screen.dart';
 import 'package:control_app_admin/screens/products_screen.dart';
 import 'package:control_app_admin/widgets/common.dart';
+
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -317,6 +321,59 @@ void main() {
     await t.tap(find.text('حذف نهائي').last);
     await t.pumpAndSettle();
     expect(env.server.calls('POST', '$base/purchases/4/purge'), hasLength(1));
+  });
+
+  testWidgets('فاتورة شراء: إرفاق صورة فاتورة المورد ثم حذفها', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    PurchaseAttachments.debugPicker = (source) async => (Uint8List.fromList([1, 2, 3]), 'inv.jpg');
+    addTearDown(() => PurchaseAttachments.debugPicker = null);
+    env.server
+      ..on(
+        'GET',
+        '$base/purchases/4',
+        (_) => {
+          'purchase': {
+            'id': 4,
+            'number': 'P-4',
+            'status': 'received',
+            'items': [],
+            'total': 10,
+            'paid': 0,
+            'remaining': 10,
+            'attachments': [
+              {'file': 'a1.pdf', 'name': 'old.pdf', 'type': 'pdf'},
+            ],
+          },
+        },
+      )
+      ..on(
+        'POST',
+        '$base/purchases/files',
+        (_) => {
+          'file': {'file': 'b2.jpg', 'name': 'inv.jpg', 'type': 'image'},
+        },
+      )
+      ..on('POST', '$base/purchases/4/files', (r) => {'attachments': env.server.bodyOf(r)['attachments']});
+    await t.pumpWidget(env.wrap(const PurchaseScreen(id: 4)));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('att_add')));
+    await t.tap(find.byKey(const Key('att_gallery')));
+    await t.pumpAndSettle();
+    final up = env.server.calls('POST', '$base/purchases/files').single;
+    expect(up.headers['content-type'], startsWith('multipart/form-data'));
+    expect(env.server.bodyOf(env.server.calls('POST', '$base/purchases/4/files').single)['attachments'], [
+      {'file': 'a1.pdf', 'name': 'old.pdf'},
+      {'file': 'b2.jpg', 'name': 'inv.jpg'},
+    ]);
+    expect(find.byKey(const Key('att_b2.jpg')), findsOneWidget);
+    await tap(t, find.byKey(const Key('att_del_a1.pdf')));
+    await t.tap(find.text('حذف').last);
+    await t.pumpAndSettle();
+    expect(env.server.bodyOf(env.server.calls('POST', '$base/purchases/4/files').last)['attachments'], [
+      {'file': 'b2.jpg', 'name': 'inv.jpg'},
+    ]);
+    expect(find.byKey(const Key('att_a1.pdf')), findsNothing);
   });
 
   testWidgets('المنتجات: فلتر «فيها تكلفة» مع الملخص والتكلفة تحت السعر', (t) async {

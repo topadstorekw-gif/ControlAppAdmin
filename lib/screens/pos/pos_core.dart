@@ -26,6 +26,7 @@ class Pos {
   static Future<Map<String, dynamic>> post(BuildContext context, String p, [Object? body]) => _call(context, () => apiOf(context).post(path(p), body));
   static Future<Map<String, dynamic>> put(BuildContext context, String p, [Object? body]) => _call(context, () => apiOf(context).put(path(p), body));
   static Future<Map<String, dynamic>> delete(BuildContext context, String p, [Object? body]) => _call(context, () => apiOf(context).delete(path(p), body));
+  static Future<Map<String, dynamic>> upload(BuildContext context, String p, List<int> bytes, String name) => _call(context, () => apiOf(context).upload(path(p), 'file', bytes, name));
 
   static Future<Map<String, dynamic>> _call(BuildContext context, Future<Map<String, dynamic>> Function() f) async {
     try {
