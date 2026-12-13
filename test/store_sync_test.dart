@@ -418,6 +418,45 @@ void main() {
     expect(find.byKey(const Key('pl_cost_2')), findsNothing);
   });
 
+  testWidgets('فاتورة شراء: تعديل SKU من بطاقة المنتج', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '$base/suppliers', (_) => {'suppliers': []})
+      ..on(
+        'GET',
+        '$base/sell/products',
+        (_) => {
+          'products': [product(1, cost: 5)],
+          'total': 1,
+          'page': 1,
+          'pages': 1,
+        },
+      )
+      ..on(
+        'GET',
+        '/api/mobile/admin/products/10',
+        (_) => {
+          'product': {'id': 10, 'price': 12.0, 'sale_price': null, 'stock_qty': 4, 'sku': null},
+        },
+      )
+      ..on('PATCH', '/api/mobile/admin/products/10/quick', (_) => {'message': 'تم الحفظ.'});
+    await t.pumpWidget(env.wrap(const PurchaseEditor()));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('pu_search')), 'منتج');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('pu_res_1')));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('pl_sku_1')));
+    await t.enterText(find.byKey(const Key('sku_field')), 'RM12-512');
+    await t.tap(find.byKey(const Key('sku_save')));
+    await t.pumpAndSettle();
+    final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/10/quick').single);
+    expect(b, {'price': 12.0, 'sale_price': '', 'stock_qty': 4, 'sku': 'RM12-512'});
+    expect(find.text('SKU: RM12-512'), findsOneWidget);
+  });
+
   testWidgets('المنتجات: فلتر «فيها تكلفة» مع الملخص والتكلفة تحت السعر', (t) async {
     await phone(t);
     final env = TestEnv(role: 'owner');

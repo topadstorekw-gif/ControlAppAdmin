@@ -27,6 +27,8 @@ class AdminApp extends StatelessWidget {
       darkTheme: AppTheme.build(Brightness.dark, font: s.font),
       themeMode: s.themeMode,
       themeAnimationDuration: const Duration(milliseconds: 350),
+      // إخفاء الكيبورد بالضغط في أي مكان فارغ (كيبورد الأرقام في الآيفون بدون زر «تم»)
+      builder: (_, child) => GestureDetector(behavior: HitTestBehavior.translucent, onTap: () => FocusManager.instance.primaryFocus?.unfocus(), child: child),
       home: !s.ready
           ? const _Splash()
           : s.signedIn

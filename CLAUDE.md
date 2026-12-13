@@ -63,6 +63,9 @@
     العرض من `GET purchases/files/{file}` (خاص بالتوكن). في صفحة الفاتورة يُحفظ فوراً، وفي المحرر بعد حفظ الفاتورة. أذونات الكاميرا والصور في Info.plist.
   - تصفّح المنتجات في فاتورة الشراء (`purchase_browse.dart`: `PurchaseProductPicker`، زر `pu_browse` في المحرر): فلتر العلامة والقسم (من sell/boot)
     + بحث + تمرير لا نهائي (`sell/products?brand&category&q&page&per=60`)، اختيار متعدد و«تحديد الكل» (يحمّل باقي الصفحات حتى 600)، المضاف مسبقاً معطّل.
+  - بطاقة المنتج في محرر الشراء مضغوطة (صورة 40، ± صغيرة داخل إطار، حقول isDense) + شارة SKU (`pl_sku_<vid>`) ← GET admin/products/{id} ثم
+    PATCH admin/products/{id}/quick بالسعر والكمية الحالية + sku (للمنتج بدون خيارات فقط؛ quick يعدّل أول variant). إخفاء الكيبورد: `builder` في app.dart
+    (ضغطة في مكان فارغ ← unfocus) + `keyboardDismissBehavior.onDrag` في المحرر.
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)

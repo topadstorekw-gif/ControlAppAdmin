@@ -937,6 +937,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.purchase == null ? 'فاتورة شراء جديدة' : 'تعديل ${widget.purchase!['number']}')),
       body: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
         children: [
           DropdownButtonFormField<int?>(
@@ -1079,80 +1080,157 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
   Widget _lineCard(_PLine l) {
     final m = l.margin;
     final mc = m == null ? Colors.grey : (m < 10 ? Brand.red : (m < 25 ? Brand.amber : Brand.green));
+    final cs = Theme.of(context).colorScheme;
+    final vid = l.p['variant_id'];
+    final sku = (l.p['sku'] ?? '').toString();
+    InputDecoration dec(String label) => InputDecoration(
+      labelText: label,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      labelStyle: const TextStyle(fontSize: 12),
+      floatingLabelStyle: const TextStyle(fontSize: 12),
+    );
+    Widget step(IconData icon, VoidCallback onTap, {Key? key}) => InkWell(
+      key: key,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(width: 30, height: 34, child: Icon(icon, size: 18, color: Brand.teal)),
+    );
     return Card(
-      key: Key('pl_${l.p['variant_id']}'),
-      margin: const EdgeInsets.only(bottom: 10),
+      key: Key('pl_$vid'),
+      margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
         child: Column(
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                NetImage(l.p['image']?.toString(), size: 56),
-                const SizedBox(width: 10),
+                NetImage(l.p['image']?.toString(), size: 40),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text([l.p['name'], l.p['variant']].where((e) => e != null && e.toString().isNotEmpty).join(' — '), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('المخزون ${l.p['stock'] ?? '—'} · السعر الحالي ${moneyShort(l.p['price_now'])}', style: const TextStyle(fontSize: 12)),
+                      Text(
+                        [l.p['name'], l.p['variant']].where((e) => e != null && e.toString().isNotEmpty).join(' — '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, height: 1.3),
+                      ),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('المخزون ${l.p['stock'] ?? '—'} · ${moneyShort(l.p['price_now'])}', style: TextStyle(fontSize: 11, color: cs.outline)),
+                          InkWell(
+                            key: Key('pl_sku_$vid'),
+                            onTap: () => _editSku(l),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(color: Brand.teal.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    sku.isEmpty ? '+ SKU' : 'SKU: $sku',
+                                    style: const TextStyle(fontSize: 11, color: Brand.teal, fontWeight: FontWeight.w700),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  const Icon(Icons.edit_rounded, size: 11, color: Brand.teal),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
                 IconButton(
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 20,
+                  tooltip: 'حذف',
                   onPressed: () => setState(() => lines.remove(l)),
-                  icon: const Icon(Icons.delete_outline_rounded, color: Brand.red),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                IconButton.filledTonal(onPressed: () => setState(() => l.qty.text = '${(l.q - 1).clamp(1, 1000000)}'), icon: const Icon(Icons.remove_rounded)),
-                SizedBox(
-                  width: 56,
-                  child: TextField(
-                    controller: l.qty,
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(isDense: true),
-                  ),
-                ),
-                IconButton.filledTonal(key: Key('pl_plus_${l.p['variant_id']}'), onPressed: () => setState(() => l.qty.text = '${l.q + 1}'), icon: const Icon(Icons.add_rounded)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    key: Key('pl_cost_${l.p['variant_id']}'),
-                    controller: l.cost,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: 'سعر الشراء', isDense: true),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: l.price,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: 'سعر البيع الجديد', isDense: true),
-                  ),
+                  icon: const Icon(Icons.close_rounded, color: Brand.red),
                 ),
               ],
             ),
             const SizedBox(height: 6),
             Row(
               children: [
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: cs.outlineVariant),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      step(Icons.remove_rounded, () => setState(() => l.qty.text = '${(l.q - 1).clamp(1, 1000000)}')),
+                      SizedBox(
+                        width: 38,
+                        child: TextField(
+                          key: Key('pl_qty_$vid'),
+                          controller: l.qty,
+                          textAlign: TextAlign.center,
+                          keyboardType: TextInputType.number,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.symmetric(vertical: 8),
+                          ),
+                        ),
+                      ),
+                      step(Icons.add_rounded, () => setState(() => l.qty.text = '${l.q + 1}'), key: Key('pl_plus_$vid')),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
                 Expanded(
-                  child: Text('الإجمالي ${money(l.total)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  child: TextField(
+                    key: Key('pl_cost_$vid'),
+                    controller: l.cost,
+                    style: const TextStyle(fontSize: 14),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setState(() {}),
+                    decoration: dec('سعر الشراء'),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: l.price,
+                    style: const TextStyle(fontSize: 14),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setState(() {}),
+                    decoration: dec('سعر البيع'),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('الإجمالي ${money(l.total)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                 ),
                 if (m != null)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(color: mc.withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
+                    margin: const EdgeInsetsDirectional.only(end: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(color: mc.withValues(alpha: .12), borderRadius: BorderRadius.circular(8)),
                     child: Text(
                       'هامش ${m.toStringAsFixed(1)}%',
-                      style: TextStyle(color: mc, fontWeight: FontWeight.w800, fontSize: 12),
+                      style: TextStyle(color: mc, fontWeight: FontWeight.w800, fontSize: 11),
                     ),
                   ),
               ],
@@ -1161,5 +1239,49 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
         ),
       ),
     );
+  }
+
+  /// تعديل/إضافة SKU للمنتج ← PATCH admin/products/{id}/quick (بالسعر والكمية الحالية من GET admin/products/{id})
+  Future<void> _editSku(_PLine l) async {
+    if ((l.p['variant'] ?? '').toString().isNotEmpty) {
+      toast('هذا منتج بخيارات: عدّل SKU من صفحة المنتج.', error: true);
+      return;
+    }
+    final ctl = TextEditingController(text: (l.p['sku'] ?? '').toString());
+    final v = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('SKU المنتج'),
+        content: TextField(
+          key: const Key('sku_field'),
+          controller: ctl,
+          autofocus: true,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(hintText: 'مثال: RM12-512-SZ', helperText: 'أحرف إنجليزية وأرقام و . _ - فقط'),
+          onSubmitted: (x) => Navigator.pop(c, x),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+          FilledButton(key: const Key('sku_save'), onPressed: () => Navigator.pop(c, ctl.text), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final sku = v?.trim();
+    if (sku == null || !mounted || sku == (l.p['sku'] ?? '').toString()) return;
+    if (sku.isEmpty || !RegExp(r'^[A-Za-z0-9._-]{1,60}$').hasMatch(sku)) {
+      toast('رمز SKU يقبل أحرفاً إنجليزية وأرقاماً و . _ - فقط.', error: true);
+      return;
+    }
+    final api = apiOf(context);
+    final id = l.p['product_id'];
+    try {
+      final cur = mapOf((await api.get('admin/products/$id'))['product']);
+      await api.patch('admin/products/$id/quick', {'price': cur['price'], 'sale_price': cur['sale_price'] ?? '', 'stock_qty': cur['stock_qty'] ?? 0, 'sku': sku});
+      if (!mounted) return;
+      setState(() => l.p['sku'] = sku);
+      toast('تم حفظ SKU.');
+    } on ApiException catch (e) {
+      toast(e.message, error: true);
+    }
   }
 }
