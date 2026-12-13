@@ -260,90 +260,135 @@ class _FolderSheet extends StatefulWidget {
   State<_FolderSheet> createState() => _FolderSheetState();
 }
 
+/// تصفّح المجلدات مثل الملفات: ضغطة على مجلد = الدخول إليه، «مجلد جديد» يُنشأ داخل المجلد الحالي، «ارفع هنا» يختار المجلد الحالي
 class _FolderSheetState extends State<_FolderSheet> {
   late final all = [...widget.all];
+  late int? cur = all.any((f) => f['id'] == ProductImagesEditor.lastFolder) ? ProductImagesEditor.lastFolder : null;
 
-  /// ترتيب شجري: كل مجلد تحت أبيه مع مسافة
-  List<(Map<String, dynamic>, int)> get tree {
-    final out = <(Map<String, dynamic>, int)>[];
-    void walk(int? parent, int depth) {
-      for (final f in all.where((f) => f['parent_id'] == parent)) {
-        out.add((f, depth));
-        if (depth < 6) walk(f['id'] as int?, depth + 1);
-      }
+  Map<String, dynamic>? byId(int? id) => id == null ? null : all.where((f) => f['id'] == id).firstOrNull;
+
+  List<Map<String, dynamic>> get trail {
+    final out = <Map<String, dynamic>>[];
+    for (var f = byId(cur); f != null && out.length < 20; f = byId((f['parent_id'] as num?)?.toInt())) {
+      out.insert(0, f);
     }
-
-    walk(null, 0);
     return out;
   }
 
+  List<Map<String, dynamic>> get children => all.where((f) => f['parent_id'] == cur).toList()..sort((a, b) => a['name'].toString().compareTo(b['name'].toString()));
+
+  String get curName => byId(cur)?['name']?.toString() ?? 'المجلد الرئيسي';
+
   Future<void> _create() async {
-    final name = await promptText(context, 'مجلد جديد', hint: 'مثال: سماعات');
+    final name = await promptText(context, cur == null ? 'مجلد جديد' : 'مجلد جديد داخل «$curName»', hint: 'مثال: سماعات');
     if (name == null || name.trim().isEmpty || !mounted) return;
-    final parent = ProductImagesEditor.lastFolder;
-    var under = false;
-    if (parent != null) {
-      under = await confirm(context, 'إنشاء «${name.trim()}» داخل «${ProductImagesEditor.lastFolderName ?? ''}»؟ (لا = في المجلد الرئيسي)', ok: 'نعم، بداخله');
-      if (!mounted) return;
-    }
     try {
-      final r = await apiOf(context).post('admin/media/folders', {'name': name.trim(), 'parent_id': ?(under ? parent : null)});
+      final r = await apiOf(context).post('admin/media/folders', {'name': name.trim(), 'parent_id': ?cur});
       final f = Map<String, dynamic>.from(r['folder'] as Map);
       if (!mounted) return;
-      _choose((id: (f['id'] as num).toInt(), name: f['name'].toString()));
+      setState(() {
+        all.add({'id': (f['id'] as num).toInt(), 'parent_id': cur, 'name': f['name']});
+        cur = (f['id'] as num).toInt(); // الدخول للمجلد الجديد مباشرة
+      });
     } on ApiException catch (e) {
       toast(e.message, error: true);
     }
   }
 
-  void _choose(MediaFolder f) {
-    ProductImagesEditor.lastFolder = f.id;
-    ProductImagesEditor.lastFolderName = f.name;
-    Navigator.pop(context, f);
+  void _choose() {
+    ProductImagesEditor.lastFolder = cur;
+    ProductImagesEditor.lastFolderName = curName;
+    Navigator.pop(context, (id: cur, name: curName));
   }
 
   @override
   Widget build(BuildContext context) {
-    final cur = ProductImagesEditor.lastFolder;
     final cs = Theme.of(context).colorScheme;
+    final kids = children;
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: .6,
+      initialChildSize: .7,
       maxChildSize: .92,
       builder: (c, scroll) => Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
             child: Row(
               children: [
                 const Expanded(
                   child: Text('اختر مجلد الصور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 ),
-                FilledButton.tonalIcon(key: const Key('folder_new'), onPressed: _create, icon: const Icon(Icons.create_new_folder_rounded), label: const Text('مجلد جديد')),
+                FilledButton.tonalIcon(key: const Key('folder_new'), onPressed: _create, icon: const Icon(Icons.create_new_folder_rounded), label: const Text('مجلد جديد هنا')),
               ],
             ),
           ),
+          // المسار: الرئيسي › سماعات › سوني (ضغطة للرجوع)
+          SizedBox(
+            height: 40,
+            child: ListView(
+              key: const Key('folder_path'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                TextButton.icon(key: const Key('folder_home'), onPressed: () => setState(() => cur = null), icon: const Icon(Icons.home_rounded, size: 18), label: const Text('الرئيسي')),
+                for (final f in trail) ...[
+                  Icon(Icons.chevron_left_rounded, size: 18, color: cs.outline),
+                  TextButton(onPressed: () => setState(() => cur = (f['id'] as num).toInt()), child: Text(f['name'].toString())),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1),
           Expanded(
             child: ListView(
               controller: scroll,
               children: [
-                ListTile(
-                  key: const Key('folder_root'),
-                  leading: const Icon(Icons.home_rounded, color: Brand.teal),
-                  title: const Text('المجلد الرئيسي'),
-                  trailing: cur == null ? const Icon(Icons.check_circle_rounded, color: Brand.green) : null,
-                  onTap: () => _choose((id: null, name: 'المجلد الرئيسي')),
-                ),
-                for (final (f, depth) in tree)
+                if (cur != null)
+                  ListTile(
+                    key: const Key('folder_up'),
+                    leading: const Icon(Icons.arrow_upward_rounded),
+                    title: const Text('رجوع للمجلد السابق'),
+                    onTap: () => setState(() => cur = (byId(cur)?['parent_id'] as num?)?.toInt()),
+                  ),
+                for (final f in kids)
                   ListTile(
                     key: Key('folder_${f['id']}'),
-                    contentPadding: EdgeInsetsDirectional.only(start: 16.0 + depth * 22, end: 16),
-                    leading: Icon(Icons.folder_rounded, color: depth == 0 ? Brand.sun : cs.outline),
-                    title: Text(f['name'].toString()),
-                    trailing: cur == f['id'] ? const Icon(Icons.check_circle_rounded, color: Brand.green) : null,
-                    onTap: () => _choose((id: (f['id'] as num).toInt(), name: f['name'].toString())),
+                    leading: const Icon(Icons.folder_rounded, color: Brand.sun, size: 30),
+                    title: Text(f['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Builder(
+                      builder: (_) {
+                        final n = all.where((x) => x['parent_id'] == f['id']).length;
+                        return Text(n == 0 ? 'فارغ من المجلدات' : '$n مجلد داخله', style: TextStyle(fontSize: 12, color: cs.outline));
+                      },
+                    ),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => setState(() => cur = (f['id'] as num).toInt()),
+                  ),
+                if (kids.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      'لا توجد مجلدات هنا — ارفع هنا أو أنشئ مجلداً جديداً',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: cs.outline),
+                    ),
                   ),
               ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const Key('folder_pick'),
+                  onPressed: _choose,
+                  icon: const Icon(Icons.cloud_upload_rounded),
+                  label: Text('ارفع هنا: $curName', overflow: TextOverflow.ellipsis),
+                ),
+              ),
             ),
           ),
         ],
@@ -384,6 +429,17 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     }
   }
 
+  Future<void> _newFolder() async {
+    final name = await promptText(context, 'مجلد جديد هنا', hint: 'مثال: سماعات');
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    try {
+      await apiOf(context).post('admin/media/folders', {'name': name.trim(), 'parent_id': ?folder});
+      _load();
+    } on ApiException catch (e) {
+      toast(e.message, error: true);
+    }
+  }
+
   void _open(int? id) {
     folder = id;
     data = null;
@@ -397,7 +453,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     final folders = ((d?['folders'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final files = ((d?['files'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.select ? 'اختر صوراً' : 'مكتبة الوسائط')),
+      appBar: AppBar(
+        title: Text(widget.select ? 'اختر صوراً' : 'مكتبة الوسائط'),
+        actions: [IconButton(key: const Key('media_new_folder'), tooltip: 'مجلد جديد هنا', onPressed: _newFolder, icon: const Icon(Icons.create_new_folder_rounded))],
+      ),
       bottomNavigationBar: widget.select
           ? SafeArea(
               child: Padding(

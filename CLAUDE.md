@@ -83,8 +83,8 @@
   - المنتجات: بطاقة «رأس المال» (`products_capital`) من `capital {value, units, missing_cost}` في admin/products (كل الصفحات حسب البحث/الفلتر، للمالك والمدير)
     + رابط «⚠️ N بدون تكلفة» (`capital_missing`) يفتح فلتر no_cost. (متجر matjari b2d11f1)
   - صور المنتج في الإضافة/التعديل (`catalog/product_images.dart`: `ProductImagesEditor` أعلى ProductEditScreen): تصوير / من الصور (عدة) / من مكتبة الوسائط
-    (`MediaLibraryScreen(select)`: GET admin/media?folder=). قبل الرفع `pickMediaFolder` يعرض المجلدات (all_folders شجرياً) أو «مجلد جديد» ← POST admin/media/folders
-    {name, parent_id?}، والمجلد الأخير يُتذكّر. الرفع POST admin/media (multipart file + folder_id + alt = اسم المنتج) ← {url, thumb, media_id, alt}؛ الأولى رئيسية،
+    (`MediaLibraryScreen(select)`: GET admin/media?folder=). قبل الرفع `pickMediaFolder` متصفّح مجلدات (من all_folders: ضغطة = دخول، مسار للرجوع، «مجلد جديد هنا» ← POST admin/media/folders
+    {name, parent_id = المجلد الحالي}، «ارفع هنا» يختار الحالي)، والمجلد الأخير يُتذكّر؛ ومكتبة الوسائط فيها «مجلد جديد هنا» (`media_new_folder`). الرفع POST admin/media (multipart file + folder_id + alt = اسم المنتج) ← {url, thumb, media_id, alt}؛ الأولى رئيسية،
     ضغطة ← «اجعلها الرئيسية»/إزالة، سحب مطوّل لإعادة الترتيب، حد 20. `ApiClient.upload(..., fields:)`. `ProductImagesEditor.debugPicker` للاختبارات.
   - اختبارات: `test/store_sync_test.dart`.
 

@@ -697,14 +697,19 @@ void main() {
     await t.enterText(find.byType(TextFormField).first, 'شاحن');
     await tap(t, find.byKey(const Key('img_add')));
     await tap(t, find.byKey(const Key('img_gallery')));
-    // المجلدات الموجودة تظهر (الفرعي تحت أبيه) + إنشاء مجلد جديد
+    // تصفّح: المجلد الفرعي لا يظهر إلا بعد الدخول لأبيه، والمجلد الجديد يُنشأ داخل المجلد الحالي
     expect(find.byKey(const Key('folder_3')), findsOneWidget);
-    expect(find.byKey(const Key('folder_4')), findsOneWidget);
+    expect(find.byKey(const Key('folder_4')), findsNothing);
+    await tap(t, find.byKey(const Key('folder_3')));
+    await tap(t, find.byKey(const Key('folder_4')));
+    expect(find.text('ارفع هنا: سوني'), findsOneWidget);
     await tap(t, find.byKey(const Key('folder_new')));
     await t.enterText(find.byType(TextField).last, 'شواحن');
     await t.tap(find.text('حفظ').last);
     await t.pumpAndSettle();
-    expect(env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/media/folders').single), {'name': 'شواحن'});
+    expect(env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/media/folders').single), {'name': 'شواحن', 'parent_id': 4});
+    expect(find.text('ارفع هنا: شواحن'), findsOneWidget);
+    await tap(t, find.byKey(const Key('folder_pick')));
     final ups = env.server.calls('POST', '/api/mobile/admin/media');
     expect(ups, hasLength(2));
     expect(ups.first.body, contains('name="folder_id"\r\n\r\n9'));
