@@ -271,7 +271,14 @@ class _CashiersScreenState extends State<CashiersScreen> with Loader {
     if (ok != true || !mounted) return;
     final r = await Pos.run(
       context,
-      Pos.post(context, 'cashiers', {'id': ?u?['id'], 'name': name.text.trim(), if (pin.text.trim().isNotEmpty) 'pin': pin.text.trim(), 'role': role, 'is_active': active}),
+      Pos.post(context, 'cashiers', {
+        'id': ?u?['id'],
+        'admin_id': ?u?['admin_id'],
+        'name': name.text.trim(),
+        if (pin.text.trim().isNotEmpty) 'pin': pin.text.trim(),
+        'role': role,
+        'is_active': active,
+      }),
     );
     if (r != null) reload();
   }

@@ -101,7 +101,12 @@ class _BrandsScreenState extends State<BrandsScreen> with Loader {
                     label: context.tr('save'),
                     icon: Icons.check_rounded,
                     onPressed: () async {
-                      final body = {for (final e in c.entries) e.key: e.value.text.trim(), 'color': color ?? ''};
+                      final body = {
+                        for (final e in c.entries)
+                          // الخادم لا يرجع حقول SEO في القائمة: فارغ هنا لا يعني مسحها، فلا نرسلها حتى لا تُمسح القيم المحفوظة
+                          if (!(b != null && e.key.startsWith('meta_') && !b.containsKey(e.key) && e.value.text.trim().isEmpty)) e.key: e.value.text.trim(),
+                        'color': color ?? '',
+                      };
                       try {
                         final r = b == null ? await api.post('admin/brands', body) : await api.post('admin/brands/${b['id']}', body);
                         toast(r['message']?.toString() ?? '');

@@ -1,4 +1,6 @@
+import 'package:control_app_admin/screens/catalog/brands_screen.dart';
 import 'package:control_app_admin/screens/orders_screen.dart';
+import 'package:control_app_admin/screens/pos/pos_settings_screen.dart';
 import 'package:control_app_admin/screens/pos/purchase_files.dart';
 import 'package:control_app_admin/screens/pos/purchases_screen.dart';
 import 'package:control_app_admin/screens/pos/reports_screen.dart';
@@ -458,6 +460,48 @@ void main() {
     final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/10/quick').single);
     expect(b, {'price': 12.0, 'sale_price': '', 'stock_qty': 4, 'sku': 'RM12-512'});
     expect(find.text('SKU: RM12-512'), findsOneWidget);
+  });
+
+  testWidgets('تعديل العلامة لا يمسح SEO، وتعديل الكاشير يحفظ ربط حسابه', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '/api/mobile/admin/brands',
+        (_) => {
+          'brands': [
+            {'id': 3, 'name': 'Sony', 'name_ar': 'سوني', 'slug': 'sony', 'description': '', 'color': null, 'is_active': true, 'products': 4},
+          ],
+        },
+      )
+      ..on('POST', '/api/mobile/admin/brands/3', (_) => {'message': 'تم'})
+      ..on(
+        'GET',
+        '$base/cashiers',
+        (_) => {
+          'cashiers': [
+            {'id': 2, 'name': 'سارة', 'role': 'cashier', 'is_active': true, 'admin_id': 9},
+          ],
+        },
+      )
+      ..on('POST', '$base/cashiers', (_) => {'message': 'تم'});
+    await t.pumpWidget(env.wrap(const BrandsScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('سوني · Sony'));
+    await t.pumpAndSettle();
+    await tap(t, find.text('حفظ').last);
+    final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/brands/3').single);
+    expect(b.containsKey('meta_title'), isFalse);
+    expect(b.containsKey('meta_description'), isFalse);
+    expect(b['name_ar'], 'سوني');
+
+    await t.pumpWidget(env.wrap(const CashiersScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('سارة'));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('cashier_save')));
+    expect(env.server.bodyOf(env.server.calls('POST', '$base/cashiers').single)['admin_id'], 9);
   });
 
   testWidgets('المنتجات: فلتر «فيها تكلفة» مع الملخص والتكلفة تحت السعر', (t) async {

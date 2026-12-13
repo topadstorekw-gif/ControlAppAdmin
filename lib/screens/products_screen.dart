@@ -282,6 +282,10 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
     },
   );
   if (ok != true || !context.mounted) return false;
+  if (sku.text.trim().isEmpty && s(p['sku']).isNotEmpty) {
+    toast(ar ? 'لا يمكن مسح SKU — اكتب رمزاً جديداً بدلاً منه.' : 'SKU can\'t be cleared — enter a new one instead.', error: true);
+    return false;
+  }
   double? d(TextEditingController c) => double.tryParse(NumInput.norm(c.text.trim()));
   final r = await run(
     apiOf(context).patch('admin/products/${p['id']}/quick', {
@@ -707,7 +711,12 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         maxLines: lines,
         textDirection: dir,
         decoration: InputDecoration(labelText: label + (req ? ' *' : '')),
-        validator: req ? (v) => (v ?? '').trim().isEmpty ? label : null : null,
+        validator: req
+            ? (v) => (v ?? '').trim().isEmpty ? label : null
+            // الخادم لا يمسح SKU المحفوظ إذا أُرسل فارغاً
+            : k == 'sku' && (p['sku'] ?? '').toString().isNotEmpty
+            ? (v) => (v ?? '').trim().isEmpty ? (ar ? 'لا يمكن مسح SKU — اكتب رمزاً جديداً' : 'SKU can\'t be cleared') : null
+            : null,
       ),
     );
     final selectedCats = ((p['category_ids'] ?? []) as List).map((e) => (e as num).toInt()).toSet();

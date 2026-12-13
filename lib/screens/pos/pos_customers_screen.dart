@@ -189,7 +189,17 @@ Future<Map<String, dynamic>?> editPosCustomer(BuildContext context, Map<String, 
     builder: (ctx, set) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PhoneInput(initial: phone, fieldKey: const Key('pc_phone'), onChanged: (v) => phone = v),
+        if (c == null)
+          PhoneInput(initial: phone, fieldKey: const Key('pc_phone'), onChanged: (v) => phone = v)
+        else
+          // العميل يُعرَف برقمه عند الخادم: تغيير الرقم ينشئ عميلاً جديداً، فالرقم هنا للعرض فقط
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'رقم الجوال', helperText: 'لتغيير الرقم أضف عميلاً جديداً بالرقم الجديد'),
+              child: Text('+$phone', key: const Key('pc_phone_ro'), textDirection: TextDirection.ltr),
+            ),
+          ),
         Field(name, 'الاسم'),
         Field(email, 'البريد (اختياري)'),
         Field(address, 'العنوان', lines: 2),
