@@ -23,7 +23,10 @@ import 'pos/sell_screen.dart';
 import 'shipment.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key, this.initialPay = '', this.todayOnly = false, this.title});
+  const OrdersScreen({super.key, this.initialPay = '', this.initialStatus = '', this.todayOnly = false, this.title});
+
+  /// فلتر الحالة عند الفتح (new = الطلبات الجديدة) — من مربع «طلبات جديدة» في الرئيسية
+  final String initialStatus;
 
   /// فلتر الدفع عند الفتح (due = المستحقة) — من مربع «المستحق» في الرئيسية
   final String initialPay;
@@ -41,7 +44,7 @@ class OrdersScreen extends StatefulWidget {
 }
 
 class _OrdersScreenState extends State<OrdersScreen> {
-  String status = '';
+  late String status = widget.initialStatus;
   String channel = '';
   late String pay = widget.initialPay;
   String q = '';

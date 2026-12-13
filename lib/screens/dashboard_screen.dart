@@ -10,6 +10,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
+import '../core/sync.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
@@ -147,7 +148,9 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
   }
 
   Widget _attention(Map<String, dynamic> c) {
-    int n(String k) => (c[k] as num?)?.toInt() ?? 0;
+    // الأرقام الحية من المزامنة الدورية (نفس شارة الطلبات في الشريط السفلي) بدل رقم وقت فتح الرئيسية
+    final live = context.watch<SyncState>().counts;
+    int n(String k) => ((live[k] ?? c[k]) as num?)?.toInt() ?? 0;
     final tiles = [
       _AttnTile(
         key: const Key('attn_new_orders'),
@@ -155,7 +158,10 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
         count: n('new_orders'),
         icon: Icons.shopping_bag_rounded,
         colors: const [Color(0xFF3B9BFF), Color(0xFF0B5CAD)],
-        onTap: () => widget.onOpenTab(1),
+        onTap: () async {
+          await push(context, OrdersScreen(initialStatus: 'new', title: context.tr('new_orders')));
+          reload();
+        },
       ),
       _AttnTile(
         key: const Key('attn_reviews'),
@@ -163,7 +169,10 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
         count: n('pending_reviews'),
         icon: Icons.reviews_rounded,
         colors: const [Color(0xFFFFD814), Color(0xFFFFA41C)],
-        onTap: () => push(context, const ReviewsScreen()),
+        onTap: () async {
+          await push(context, const ReviewsScreen());
+          reload();
+        },
       ),
       _AttnTile(
         key: const Key('attn_low'),
