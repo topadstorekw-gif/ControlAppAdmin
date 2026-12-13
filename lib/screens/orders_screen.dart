@@ -35,6 +35,10 @@ class OrdersScreen extends StatefulWidget {
   final bool todayOnly;
   final String? title;
 
+  /// فلتر «بانتظار التجهيز»: جديد + قيد التجهيز + معلّق (يُفلتر في التطبيق، الخادم يقبل حالة واحدة)
+  static const open = 'open';
+  static const openStatuses = {'new', 'processing', 'on_hold'};
+
   /// مدفوع بالكامل أم مستحق على العميل (طلبات المتجر وفواتير المحل)
   static bool isPaid(Map o) => o['payment_status'] == 'paid';
   static bool isDue(Map o) => !isPaid(o) && !const ['cancelled', 'refunded'].contains(o['status']);
@@ -58,7 +62,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     ctl = PagedController(_load, key: 'orders');
   }
 
-  Map<String, dynamic> _query(int page) => {'page': page, 'status': status, 'q': q, 'channel': channel, 'pay': pay, 'with_pos': 1};
+  Map<String, dynamic> _query(int page) => {'page': page, 'status': status == OrdersScreen.open ? '' : status, 'q': q, 'channel': channel, 'pay': pay, 'with_pos': 1};
 
   static bool isPaid(Map o) => OrdersScreen.isPaid(o);
   static bool isDue(Map o) => OrdersScreen.isDue(o);
@@ -80,7 +84,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Future<Map<String, dynamic>> _load(int page) async {
     final api = apiOf(context);
-    if (pay.isEmpty && !widget.todayOnly) return api.get('admin/orders', _query(page));
+    final openOnly = status == OrdersScreen.open;
+    if (pay.isEmpty && !widget.todayOnly && !openOnly) return api.get('admin/orders', _query(page));
     // الخادم لا يدعم فلتر الدفع ولا التاريخ: نجمع صفحات حتى 15 نتيجة (الأحدث أولاً)
     if (page == 1) _srv = 1;
     final day = todayKuwait();
@@ -88,7 +93,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     Map<String, dynamic> r = {};
     var pages = 1;
     var older = false; // وصلنا لطلبات قبل اليوم
-    for (var i = 0; i < 6 && out.length < 15 && !older; i++) {
+    for (var i = 0; i < (openOnly ? 12 : 6) && out.length < 15 && !older; i++) {
       r = await api.get('admin/orders', _query(_srv));
       pages = (r['pages'] as num?)?.toInt() ?? 1;
       for (final e in ((r['orders'] ?? []) as List).whereType<Map>()) {
@@ -100,6 +105,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
           }
         }
         if (pay.isNotEmpty && !(pay == 'paid' ? isPaid(e) : isDue(e))) continue;
+        if (openOnly && !OrdersScreen.openStatuses.contains(e['status'])) continue;
         out.add(Map<String, dynamic>.from(e));
       }
       _srv++;
@@ -149,7 +155,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
               final counts = Map<String, dynamic>.from((ctl.meta['counts'] ?? {}) as Map);
               return FilterChips(
                 value: status,
-                options: [('', context.tr('all'), (counts['all'] as num?)?.toInt()), for (final st in Fmt.statuses) (st, context.l.status(st), (counts[st] as num?)?.toInt())],
+                options: [
+                  ('', context.tr('all'), (counts['all'] as num?)?.toInt()),
+                  (
+                    OrdersScreen.open,
+                    context.l.isAr ? 'بانتظار التجهيز' : 'To fulfil',
+                    counts.isEmpty ? null : OrdersScreen.openStatuses.fold<int>(0, (a, k) => a + ((counts[k] as num?)?.toInt() ?? 0)),
+                  ),
+                  for (final st in Fmt.statuses) (st, context.l.status(st), (counts[st] as num?)?.toInt()),
+                ],
                 onChanged: (v) {
                   setState(() => status = v);
                   ctl.refresh();

@@ -37,7 +37,8 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
   Future<Map<String, dynamic>> fetch() async {
     final api = apiOf(context);
     final r = await api.get('dashboard', {'days': days});
-    final due = _storeDue(api); // بالتوازي مع بيانات المحل
+    final orderCounts = <String, dynamic>{};
+    final due = _storeDue(api, orderCounts); // بالتوازي مع بيانات المحل
     // مبيعات اليوم = المتجر + المحل (نقطة البيع)، إلا إذا جمعها الخادم مسبقاً
     final t = Map<String, dynamic>.from((r['today'] ?? {}) as Map);
     if (t['pos'] == null) {
@@ -56,11 +57,12 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
       } on ApiException catch (_) {}
     }
     r['store_due'] = await due;
+    r['order_counts'] = orderCounts; // عدد طلبات المتجر لكل حالة (لمربع «طلبات جديدة»)
     return r;
   }
 
   /// مجموع طلبات المتجر غير المدفوعة (الخادم لا يعطيه مباشرة): آخر 200 طلب، بالتوازي
-  static Future<num?> _storeDue(ApiClient api) async {
+  static Future<num?> _storeDue(ApiClient api, [Map<String, dynamic>? countsOut]) async {
     try {
       num sum = 0;
       void add(Map r) {
@@ -70,6 +72,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
       }
 
       final first = await api.get('admin/orders', {'page': 1});
+      if (countsOut != null && first['counts'] is Map) countsOut.addAll(Map<String, dynamic>.from(first['counts'] as Map));
       add(first);
       final pages = math.min(((first['pages'] as num?) ?? 1).toInt(), 8);
       for (final r in await Future.wait([
@@ -151,15 +154,20 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
     // الأرقام الحية من المزامنة الدورية (نفس شارة الطلبات في الشريط السفلي) بدل رقم وقت فتح الرئيسية
     final live = context.watch<SyncState>().counts;
     int n(String k) => ((live[k] ?? c[k]) as num?)?.toInt() ?? 0;
+    // «طلبات جديدة» = كل طلبات المتجر التي لم تُجهّز/تُشحن بعد: جديد + قيد التجهيز + معلّق
+    // (طلبات الدفع عند الاستلام قد تدخل مباشرة «قيد التجهيز» حسب إعداد المتجر، فكان الرقم 0)
+    final oc = data?['order_counts'] is Map ? Map<String, dynamic>.from(data!['order_counts'] as Map) : <String, dynamic>{};
+    int m(String k) => (oc[k] as num?)?.toInt() ?? 0;
+    final int open = oc.isEmpty ? n('new_orders') + n('processing_orders') : math.max<int>(n('new_orders'), m('new')) + math.max<int>(n('processing_orders'), m('processing')) + m('on_hold');
     final tiles = [
       _AttnTile(
         key: const Key('attn_new_orders'),
         label: context.tr('new_orders'),
-        count: n('new_orders'),
+        count: open,
         icon: Icons.shopping_bag_rounded,
         colors: const [Color(0xFF3B9BFF), Color(0xFF0B5CAD)],
         onTap: () async {
-          await push(context, OrdersScreen(initialStatus: 'new', title: context.tr('new_orders')));
+          await push(context, OrdersScreen(initialStatus: OrdersScreen.open, title: context.tr('new_orders')));
           reload();
         },
       ),

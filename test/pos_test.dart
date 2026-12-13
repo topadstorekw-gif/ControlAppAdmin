@@ -1059,9 +1059,10 @@ void main() {
     }
   });
 
-  testWidgets('الرئيسية: «طلبات جديدة» تفتح الطلبات الجديدة فقط، والأرقام حية من المزامنة', (t) async {
+  testWidgets('الرئيسية: «طلبات جديدة» = جديد + قيد التجهيز + معلّق، تفتح هذه الطلبات فقط، والأرقام حية', (t) async {
     await phone(t);
     final env = TestEnv(role: 'owner');
+    Map o(int id, String st) => {'id': id, 'number': 'M-$id', 'status': st, 'status_ar': st, 'total': 5, 'customer': 'عميل $id', 'created_at': '2026-12-13 10:00:00', 'payment_status': 'paid'};
     env.server
       ..on(
         'GET',
@@ -1073,17 +1074,34 @@ void main() {
           'previous': [],
         },
       )
-      ..on('GET', '/api/mobile/admin/orders', (_) => {'orders': [], 'page': 1, 'pages': 1, 'total': 0})
+      ..on(
+        'GET',
+        '/api/mobile/admin/orders',
+        (_) => {
+          'orders': [o(1, 'processing'), o(2, 'shipped'), o(3, 'on_hold'), o(4, 'completed'), o(5, 'new')],
+          'page': 1,
+          'pages': 1,
+          'total': 5,
+          'counts': {'all': 9, 'new': 1, 'processing': 3, 'on_hold': 2, 'shipped': 1, 'completed': 2},
+        },
+      )
       ..on('GET', '/api/mobile/admin/reviews', (_) => {'reviews': [], 'page': 1, 'pages': 1, 'total': 0, 'counts': {}});
     await t.pumpWidget(env.wrap(DashboardScreen(onOpenTab: (_) {})));
     await t.pumpAndSettle();
-    env.sync.counts = {'new_orders': 3, 'pending_reviews': 2};
+    // طلبات الدفع عند الاستلام تدخل «قيد التجهيز» مباشرة: كانت تظهر 0
+    expect(find.descendant(of: find.byKey(const Key('attn_new_orders')), matching: find.text('6')), findsOneWidget);
+    env.sync.counts = {'new_orders': 2, 'processing_orders': 3, 'pending_reviews': 2};
     env.sync.notifyListeners();
     await t.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('attn_new_orders')), matching: find.text('3')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('attn_new_orders')), matching: find.text('7')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('attn_reviews')), matching: find.text('2')), findsOneWidget);
     await t.tap(find.byKey(const Key('attn_new_orders')));
     await t.pumpAndSettle();
-    expect(env.server.requests.where((r) => r.url.path == '/api/mobile/admin/orders').last.url.queryParameters['status'], 'new');
+    expect(env.server.requests.where((r) => r.url.path == '/api/mobile/admin/orders').last.url.queryParameters['status'] ?? '', '');
+    expect(find.textContaining('عميل 1'), findsOneWidget);
+    expect(find.textContaining('عميل 3'), findsOneWidget);
+    expect(find.textContaining('عميل 5'), findsOneWidget);
+    expect(find.textContaining('عميل 2'), findsNothing);
+    expect(find.textContaining('عميل 4'), findsNothing);
   });
 }
