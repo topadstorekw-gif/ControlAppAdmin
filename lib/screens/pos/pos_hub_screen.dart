@@ -301,6 +301,114 @@ class _PosDashCardState extends State<PosDashCard> {
   }
 }
 
+/// اختصارات إدارة المحل في الرئيسية (نفس مربعات «المزيد ← نقطة البيع») للمالك والمدير: شبكة 5 × 2 بأيقونات ملوّنة
+class PosShortcuts extends StatelessWidget {
+  const PosShortcuts({super.key, this.onReturn});
+
+  final VoidCallback? onReturn;
+
+  static const items = <(String, IconData, String, Color)>[
+    ('sales', Icons.receipt_long_rounded, 'فواتير المحل', Brand.blue),
+    ('customers', Icons.people_alt_rounded, 'العملاء', Brand.teal),
+    ('purchases', Icons.shopping_cart_rounded, 'فواتير الشراء', Brand.orange),
+    ('suppliers', Icons.store_rounded, 'الموردين', Brand.navy2),
+    ('expenses', Icons.money_off_rounded, 'المصروفات', Brand.red),
+    ('reports', Icons.insights_rounded, 'التقارير', Brand.green),
+    ('stock', Icons.inventory_2_rounded, 'المخزون', Brand.amber),
+    ('serials', Icons.qr_code_2_rounded, 'IMEI', Brand.link),
+    ('settings', Icons.tune_rounded, 'الإعدادات', Brand.slate),
+    ('cashiers', Icons.badge_rounded, 'الكاشيرية', Brand.sun),
+  ];
+
+  static Widget page(String key) => switch (key) {
+    'sales' => const SalesScreen(),
+    'customers' => const PosCustomersScreen(),
+    'purchases' => const PurchasesScreen(),
+    'suppliers' => const SuppliersScreen(),
+    'expenses' => const ExpensesScreen(),
+    'reports' => const ReportsScreen(),
+    'stock' => const StockScreen(),
+    'serials' => const StockScreen(initial: 2),
+    'settings' => const PosSettingsScreen(),
+    _ => const CashiersScreen(),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      key: const Key('pos_shortcuts'),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.storefront_rounded, size: 20, color: Brand.teal),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text('إدارة المحل', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  ),
+                  TextButton(
+                    key: const Key('pos_shortcuts_all'),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () async {
+                      await push(context, const PosHubScreen());
+                      onReturn?.call();
+                    },
+                    child: const Text('نقطة البيع'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            GridView.count(
+              crossAxisCount: 5,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: .9,
+              children: [
+                for (final (key, icon, label, color) in items)
+                  InkWell(
+                    key: Key('sc_$key'),
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () async {
+                      await push(context, page(key));
+                      onReturn?.call();
+                    },
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 6),
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(color: color.withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
+                          child: Icon(icon, color: color, size: 24),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          label,
+                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.2, color: cs.onSurface),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// مربع قابل للضغط في الرئيسية (مبيعات اليوم / الآجل)
 class _DashTile extends StatelessWidget {
   const _DashTile({super.key, required this.label, required this.sub, required this.value, required this.icon, required this.color, required this.onTap});

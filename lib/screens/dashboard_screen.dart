@@ -117,6 +117,7 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
                 today: d['today'] is Map ? Map<String, dynamic>.from(d['today'] as Map) : null,
                 storeDue: d['store_due'] as num?,
               ),
+            if (s.role == 'owner' || s.role == 'manager') PosShortcuts(onReturn: reload),
             FadeSlideIn(
               index: 3,
               child: Padding(

@@ -951,5 +951,11 @@ void main() {
     expect(find.descendant(of: tiles, matching: find.text('15.000 د.ك')), findsOneWidget); // 10 + 5
     // 2 آجل المحل + 4 × صفحتين من المتجر (الملغي والمدفوع لا يُحسبان)
     expect(find.descendant(of: find.byKey(const Key('dash_pos_due')), matching: find.text('10.000 د.ك')), findsOneWidget);
+    // اختصارات إدارة المحل (نفس مربعات نقطة البيع) في الرئيسية
+    final sc = find.byKey(const Key('pos_shortcuts'));
+    await t.ensureVisible(sc);
+    for (final k in ['sales', 'customers', 'purchases', 'suppliers', 'expenses', 'reports', 'stock', 'serials', 'settings', 'cashiers']) {
+      expect(find.byKey(Key('sc_$k')), findsOneWidget);
+    }
   });
 }
