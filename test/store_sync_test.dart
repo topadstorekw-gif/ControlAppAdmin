@@ -587,6 +587,7 @@ void main() {
         'total': 1,
         'sees_cost': true,
         'cost_summary': req.url.queryParameters['filter'] == 'has_cost' ? {'units': 3, 'cost_value': 18, 'retail_value': 30} : null,
+        'capital': {'value': 1234.5, 'units': 40, 'missing_cost': 2},
       },
     );
     await t.pumpWidget(env.wrap(const ProductsScreen()));
@@ -597,6 +598,11 @@ void main() {
     await t.pumpAndSettle();
     expect(env.server.requests.last.url.queryParameters['filter'], 'has_cost');
     expect(find.byKey(const Key('cost_summary')), findsOneWidget);
+    // رأس مال كل المنتجات + رابط «بدون تكلفة»
+    expect(find.textContaining('رأس المال 1,234.500'), findsOneWidget);
+    await t.tap(find.byKey(const Key('capital_missing')));
+    await t.pumpAndSettle();
+    expect(env.server.requests.last.url.queryParameters['filter'], 'no_cost');
   });
 
   testWidgets('طلب المتجر: بطاقة أجرة التوصيل وتعديلها', (t) async {

@@ -78,6 +78,8 @@
   - مسح SKU بالكاميرا في إضافة/تحرير المنتج (`pe_sku_scan`) والتحرير السريع (`quick_sku_scan`)؛ `productSkuScanner` بديل للاختبارات.
   - شاشة البيع: أيقونة الباركود في البحث (`sell_scan`) تفتح الكاميرا ← sell/lookup (`sellScanner` للاختبارات)؛ عميل الفاتورة: زر تعديل (`cust_edit` في بطاقة السلة
     و`co_cust_edit` في الدفع) ← `editCartCustomer` (GET customers/{id} ثم editPosCustomer ← POST customers) ويُحدّث العنوان في السلة فيُرسل مع الفاتورة.
+  - المنتجات: بطاقة «رأس المال» (`products_capital`) من `capital {value, units, missing_cost}` في admin/products (كل الصفحات حسب البحث/الفلتر، للمالك والمدير)
+    + رابط «⚠️ N بدون تكلفة» (`capital_missing`) يفتح فلتر no_cost. (متجر matjari b2d11f1)
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)

@@ -100,6 +100,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             builder: (context, _) {
               if (ctl.meta['total'] == null) return const SizedBox.shrink();
               final cs = ctl.meta['cost_summary'];
+              final cap = ctl.meta['capital'];
               final ar = context.l.isAr;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
@@ -107,6 +108,45 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('${ctl.meta['total']} ${context.tr('products')}', style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12.5)),
+                    // رأس المال: الكمية المتوفرة × التكلفة لكل المنتجات المطابقة للبحث/الفلتر (كل الصفحات) — للمالك والمدير
+                    if (cap is Map)
+                      Container(
+                        key: const Key('products_capital'),
+                        margin: const EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(color: Brand.orange.withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.account_balance_wallet_rounded, size: 18, color: Brand.amber),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${ar ? 'رأس المال' : 'Capital'} ${Fmt.money(cap['value'] as num?, ar: ar)}',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Brand.amber),
+                                  ),
+                                  Text(
+                                    '${cap['units'] ?? 0} ${ar ? 'قطعة متوفرة × سعر التكلفة' : 'units in stock × cost'}',
+                                    style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.outline),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if ((cap['missing_cost'] as num? ?? 0) > 0 && filter != 'no_cost')
+                              TextButton(
+                                key: const Key('capital_missing'),
+                                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: Brand.red),
+                                onPressed: () {
+                                  setState(() => filter = 'no_cost');
+                                  ctl.refresh();
+                                },
+                                child: Text('⚠️ ${cap['missing_cost']} ${ar ? 'بدون تكلفة' : 'no cost'}', style: const TextStyle(fontSize: 12)),
+                              ),
+                          ],
+                        ),
+                      ),
                     // ملخص «فيها تكلفة»: القطع وقيمتها بالتكلفة وبسعر البيع
                     if (cs is Map)
                       Container(
