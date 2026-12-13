@@ -709,7 +709,38 @@ void main() {
     await t.enterText(find.widgetWithText(TextField, 'SKU'), 'HP-2');
     await tap(t, find.byKey(const Key('quick_save')));
     final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/8/quick').single);
-    expect(b, {'price': 12.0, 'sale_price': 9.0, 'stock_qty': 10, 'sku': 'HP-2'});
+    expect(b, {'price': 12.0, 'sale_price': 9.0, 'cost': '', 'stock_qty': 10, 'sku': 'HP-2'});
+  });
+
+  testWidgets('التحرير السريع: مسح التكلفة يُرسل فارغاً، والأرقام العربية تتحوّل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '/api/mobile/admin/products',
+        (_) => {
+          'products': [
+            {'id': 8, 'name': 'سماعة', 'price': 9, 'cost': 6, 'stock': 4, 'low_stock': 1, 'is_visible': true, 'sku': 'HP-1'},
+          ],
+          'page': 1,
+          'pages': 1,
+          'total': 1,
+        },
+      )
+      ..on('PATCH', '/api/mobile/admin/products/8/quick', (_) => {'message': 'تم الحفظ.'});
+    await t.pumpWidget(env.wrap(const ProductsScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('quick_8')));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'التكلفة (اختياري)'), '');
+    await t.enterText(find.byKey(const Key('quick_stock')), '١٢');
+    await t.enterText(find.byKey(const Key('quick_price')), '٩٫٥');
+    await tap(t, find.byKey(const Key('quick_save')));
+    final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/8/quick').single);
+    expect(b['cost'], '');
+    expect(b['stock_qty'], 12);
+    expect(b['price'], 9.5);
   });
 
   testWidgets('المنتج النافد لا يُضاف، ولا تزيد الكمية عن المخزون', (t) async {

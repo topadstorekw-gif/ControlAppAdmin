@@ -200,6 +200,7 @@ Future<String?> promptText(BuildContext context, String title, {String initial =
         autofocus: true,
         maxLines: maxLines,
         keyboardType: keyboard,
+        inputFormatters: numFmt(keyboard),
         decoration: InputDecoration(hintText: hint),
       ),
       actions: [
@@ -499,6 +500,35 @@ class _BusyButtonState extends State<BusyButton> {
 }
 
 /// ينفّذ طلباً ويعرض رسالة الخادم (نجاح أو خطأ)
+/// يحوّل الأرقام العربية/الفارسية (١٢٣ / ۱۲۳) والفاصلة العشرية العربية (٫ و ,) إلى أرقام إنجليزية في خانات الأرقام،
+/// حتى يقبلها الخادم (كيبورد الآيفون بالعربي قد يكتبها هكذا)
+class NumInput extends TextInputFormatter {
+  const NumInput();
+
+  static String norm(String s) => s
+      .replaceAllMapped(RegExp('[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x660}')
+      .replaceAllMapped(RegExp('[۰-۹]'), (m) => '${m[0]!.codeUnitAt(0) - 0x6F0}')
+      .replaceAll('٫', '.')
+      .replaceAll(',', '.')
+      .replaceAll('٬', '');
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final t = norm(newValue.text);
+    if (t == newValue.text) return newValue;
+    final off = norm(newValue.text.substring(0, newValue.selection.baseOffset.clamp(0, newValue.text.length))).length;
+    return TextEditingValue(
+      text: t,
+      selection: TextSelection.collapsed(offset: off),
+    );
+  }
+}
+
+const numInput = <TextInputFormatter>[NumInput()];
+
+/// المنسّق المناسب لنوع الكيبورد (للأرقام فقط)
+List<TextInputFormatter>? numFmt(TextInputType? kb) => kb?.index == TextInputType.number.index ? numInput : null;
+
 Future<Map<String, dynamic>?> run(Future<Map<String, dynamic>> f, {bool toastOk = true}) async {
   try {
     final r = await f;

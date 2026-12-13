@@ -133,6 +133,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
       child: TextFormField(
         controller: f[k],
         keyboardType: kb,
+        inputFormatters: numFmt(kb),
         maxLines: lines,
         decoration: InputDecoration(labelText: label + (req ? ' *' : '')),
         validator: req ? (v) => (v ?? '').trim().isEmpty ? label : null : null,

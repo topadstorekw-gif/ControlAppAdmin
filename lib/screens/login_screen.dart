@@ -5,6 +5,7 @@ import '../core/api_client.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../widgets/common.dart' show numInput;
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -247,6 +248,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
             controller: code,
             autofocus: true,
             keyboardType: TextInputType.number,
+            inputFormatters: numInput,
             autofillHints: const [AutofillHints.oneTimeCode],
             textAlign: TextAlign.center,
             textDirection: TextDirection.ltr,

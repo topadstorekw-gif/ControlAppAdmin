@@ -71,6 +71,7 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
           controller: c(key, v),
           enabled: can,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: numInput,
           decoration: InputDecoration(labelText: label, isDense: true),
         ),
       ),

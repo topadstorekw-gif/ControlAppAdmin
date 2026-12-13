@@ -44,6 +44,7 @@ class _MailScreenState extends State<MailScreen> with Loader {
         controller: f[k],
         enabled: can,
         keyboardType: kb,
+        inputFormatters: numFmt(kb),
         obscureText: obscure,
         textDirection: TextDirection.ltr,
         decoration: InputDecoration(labelText: label, helperText: helper),

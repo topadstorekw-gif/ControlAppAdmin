@@ -1182,6 +1182,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
                           controller: l.qty,
                           textAlign: TextAlign.center,
                           keyboardType: TextInputType.number,
+                          inputFormatters: numInput,
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                           onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
@@ -1205,6 +1206,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
                     controller: l.cost,
                     style: const TextStyle(fontSize: 14),
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: numInput,
                     onChanged: (_) => setState(() {}),
                     decoration: dec('سعر الشراء'),
                   ),
@@ -1215,6 +1217,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
                     controller: l.price,
                     style: const TextStyle(fontSize: 14),
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: numInput,
                     onChanged: (_) => setState(() {}),
                     decoration: dec('سعر البيع'),
                   ),

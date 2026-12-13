@@ -49,6 +49,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> with Loader {
         controller: f[k],
         enabled: can,
         keyboardType: kb,
+        inputFormatters: numFmt(kb),
         textDirection: dir,
         decoration: InputDecoration(labelText: label),
       ),

@@ -258,6 +258,7 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
           key: key,
           controller: ctl,
           keyboardType: text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal),
+          inputFormatters: numFmt(text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal)),
           decoration: InputDecoration(labelText: label),
         ),
       );
@@ -281,12 +282,13 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
     },
   );
   if (ok != true || !context.mounted) return false;
-  double? d(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.'));
+  double? d(TextEditingController c) => double.tryParse(NumInput.norm(c.text.trim()));
   final r = await run(
     apiOf(context).patch('admin/products/${p['id']}/quick', {
       'price': d(price),
       'sale_price': sale.text.trim().isEmpty ? '' : d(sale),
-      if (cost.text.trim().isNotEmpty) 'cost': d(cost),
+      // فارغ = مسح التكلفة (الخادم يحوّل '' إلى null)
+      'cost': cost.text.trim().isEmpty ? '' : d(cost),
       'stock_qty': int.tryParse(stock.text.trim()),
       'sku': sku.text.trim(),
     }),
@@ -382,6 +384,7 @@ class _StockSheetState extends State<_StockSheet> {
                 controller: qty,
                 autofocus: true,
                 keyboardType: TextInputType.number,
+                inputFormatters: numInput,
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
                 decoration: InputDecoration(labelText: context.tr('quantity')),
@@ -394,6 +397,7 @@ class _StockSheetState extends State<_StockSheet> {
               child: TextField(
                 controller: low,
                 keyboardType: TextInputType.number,
+                inputFormatters: numInput,
                 textAlign: TextAlign.center,
                 decoration: InputDecoration(labelText: context.tr('low_threshold')),
               ),
@@ -699,6 +703,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       child: TextFormField(
         controller: f[k],
         keyboardType: kb,
+        inputFormatters: numFmt(kb),
         maxLines: lines,
         textDirection: dir,
         decoration: InputDecoration(labelText: label + (req ? ' *' : '')),
@@ -753,6 +758,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                       key: const Key('edit_cost'),
                       controller: f['cost'],
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: numInput,
                       decoration: InputDecoration(
                         labelText: ar ? 'تكلفة الشراء (سعر الشراء من المورد)' : 'Purchase cost',
                         prefixIcon: const Icon(Icons.shopping_cart_checkout_rounded),

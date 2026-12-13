@@ -129,7 +129,7 @@ class Pos {
 num n(dynamic v) => v is num ? v : num.tryParse(v?.toString() ?? '') ?? 0;
 String money(dynamic v) => Fmt.money(n(v));
 String moneyShort(dynamic v) => Fmt.money(n(v)).replaceAll(' د.ك', '');
-double? dbl(String s) => double.tryParse(s.trim().replaceAll(',', '.').replaceAllMapped(RegExp('[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x660}'));
+double? dbl(String s) => double.tryParse(NumInput.norm(s.trim()));
 String today() => DateTime.now().toIso8601String().substring(0, 10);
 List<Map<String, dynamic>> listOf(dynamic v) => v is List ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
 Map<String, dynamic> mapOf(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : {};
@@ -336,6 +336,7 @@ class Field extends StatelessWidget {
       maxLines: lines,
       onChanged: onChanged,
       keyboardType: phone ? TextInputType.phone : (number ? const TextInputType.numberWithOptions(decimal: true) : (lines > 1 ? TextInputType.multiline : null)),
+      inputFormatters: number ? numInput : null,
       decoration: InputDecoration(labelText: label, hintText: hint, suffixText: suffix),
     ),
   );

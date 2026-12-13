@@ -313,7 +313,7 @@ class _CouponFormScreenState extends State<CouponFormScreen> {
         maxLines: lines,
         textDirection: dir,
         keyboardType: number ? TextInputType.numberWithOptions(decimal: decimal) : null,
-        inputFormatters: number ? [FilteringTextInputFormatter.allow(RegExp(decimal ? r'[0-9.]' : r'[0-9]'))] : null,
+        inputFormatters: number ? [const NumInput(), FilteringTextInputFormatter.allow(RegExp(decimal ? r'[0-9.]' : r'[0-9]'))] : null,
         decoration: InputDecoration(labelText: label, hintText: hint, errorText: k == null ? null : err(k), suffixText: suffix),
       ),
     );
