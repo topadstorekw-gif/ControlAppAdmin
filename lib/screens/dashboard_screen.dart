@@ -138,7 +138,6 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
             FadeSlideIn(index: 4, child: _kpis(d)),
             _SalesChart(series: ((d['series'] ?? []) as List).map((e) => (e as num).toDouble()).toList(), previous: ((d['previous'] ?? []) as List).map((e) => (e as num).toDouble()).toList()),
             _latest(d),
-            _lowStock(d),
             _top(d),
           ],
         );
@@ -310,27 +309,6 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
                   ),
               ],
             ),
-    );
-  }
-
-  Widget _lowStock(Map<String, dynamic> d) {
-    final list = ((d['low_stock'] ?? []) as List).cast<Map>();
-    if (list.isEmpty) return const SizedBox.shrink();
-    return SectionCard(
-      title: context.tr('low_stock'),
-      icon: Icons.warning_amber_rounded,
-      padding: const EdgeInsets.fromLTRB(0, 16, 0, 6),
-      child: Column(
-        children: [
-          for (final p in list)
-            ListTile(
-              dense: true,
-              onTap: () => push(context, ProductDetailScreen(productId: (p['id'] as num).toInt())),
-              title: Text(p['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-              trailing: StatusChip((p['stock'] as num) == 0 ? 'cancelled' : 'pending', label: '${p['stock']}', dense: true),
-            ),
-        ],
-      ),
     );
   }
 
