@@ -8,8 +8,127 @@ import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 
-/// صور المنتج في الإضافة/التعديل: تصوير أو من الصور (رفع إلى مكتبة الوسائط في مجلد تختاره أو تنشئه) أو اختيار من المكتبة.
-/// الشكل المحفوظ مثل الخادم: [{url, media_id, alt, thumb?}] — الأولى هي الرئيسية (حد 20).
+// ===================== اختيار الصور المشترك (صور المنتج + صورة الجهاز المستعمل) =====================
+// المصادر: تصوير / من الصور ← اختيار مجلد (شبكة مجلدات مثل ويندوز، أو مجلد جديد) ← رفع POST admin/media
+// أو: من مكتبة الوسائط ← تصفّح المجلدات واختيار صور مرفوعة سابقاً (ومنها «رفع هنا» داخل المجلد المفتوح).
+// النتيجة: [{id, url, thumb, alt}] كما يرجعها الخادم.
+
+/// آخر مجلد رُفعت إليه/اختيرت منه الصور (يبقى مختاراً للمرة القادمة)
+class MediaPrefs {
+  static int? lastFolder;
+  static String? lastFolderName;
+}
+
+/// للاختبارات: بديل اختيار الصور من الجهاز (camera | gallery)
+@visibleForTesting
+Future<List<(Uint8List, String)>> Function(String source)? mediaDevicePicker;
+
+Future<List<(Uint8List, String)>> _pickFromDevice(String source, {bool multi = true}) async {
+  if (mediaDevicePicker != null) return mediaDevicePicker!(source);
+  final picker = ImagePicker();
+  final files = source == 'camera' || !multi
+      ? [?await picker.pickImage(source: source == 'camera' ? ImageSource.camera : ImageSource.gallery, imageQuality: 85, maxWidth: 2000)]
+      : await picker.pickMultiImage(imageQuality: 85, maxWidth: 2000, limit: 20);
+  return [for (final x in files) (await x.readAsBytes(), x.name.toLowerCase().endsWith('.png') ? x.name : '${x.name.split('.').first}.jpg')];
+}
+
+/// نافذة المصدر: تصوير / من الصور / من مكتبة الوسائط (+ حذف عند الحاجة) ← camera | gallery | library | remove
+Future<String?> chooseImageSource(BuildContext context, {String cameraLabel = 'تصوير', bool multi = true, bool canRemove = false, String removeLabel = 'حذف الصورة'}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            key: const Key('img_camera'),
+            leading: const Icon(Icons.photo_camera_rounded),
+            title: Text(cameraLabel),
+            subtitle: const Text('ثم تختار المجلد اللي تنرفع فيه'),
+            onTap: () => Navigator.pop(c, 'camera'),
+          ),
+          ListTile(
+            key: const Key('img_gallery'),
+            leading: const Icon(Icons.photo_library_rounded),
+            title: Text(multi ? 'من صور الجوال (عدة صور)' : 'من صور الجوال'),
+            subtitle: const Text('ثم تختار المجلد اللي تنرفع فيه'),
+            onTap: () => Navigator.pop(c, 'gallery'),
+          ),
+          ListTile(
+            key: const Key('img_library'),
+            leading: const Icon(Icons.folder_copy_rounded, color: Brand.sun),
+            title: const Text('من مكتبة الصور (المجلدات)'),
+            subtitle: const Text('صور مرفوعة سابقاً في المتجر، أو ارفع داخل مجلد معيّن'),
+            onTap: () => Navigator.pop(c, 'library'),
+          ),
+          if (canRemove)
+            ListTile(
+              key: const Key('img_delete'),
+              leading: const Icon(Icons.delete_outline_rounded, color: Brand.red),
+              title: Text(removeLabel),
+              onTap: () => Navigator.pop(c, 'remove'),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// رفع ملفات إلى مجلد ← [{id, url, thumb, alt}]
+Future<List<Map<String, dynamic>>> uploadMedia(BuildContext context, List<(Uint8List, String)> files, int? folderId, {String alt = '', void Function(int done)? onProgress}) async {
+  final api = apiOf(context);
+  final out = <Map<String, dynamic>>[];
+  var done = 0;
+  for (final f in files) {
+    try {
+      final r = await api.upload('admin/media', 'file', f.$1, f.$2, fields: {'folder_id': ?folderId?.toString(), if (alt.isNotEmpty) 'alt': alt});
+      out.add(Map<String, dynamic>.from(r['file'] as Map));
+    } on ApiException catch (e) {
+      toast(e.message, error: true);
+    }
+    onProgress?.call(++done);
+  }
+  return out;
+}
+
+/// من المصدر المختار إلى صور جاهزة: الجهاز ← المجلد ← رفع، أو المكتبة ← اختيار
+Future<List<Map<String, dynamic>>> obtainMedia(
+  BuildContext context,
+  String source, {
+  bool multi = true,
+  int max = 20,
+  String alt = '',
+  void Function(int total)? onStart,
+  void Function(int done)? onProgress,
+}) async {
+  if (source == 'library') {
+    final picked = await Navigator.of(context).push<List<Map<String, dynamic>>>(
+      MaterialPageRoute(
+        builder: (_) => MediaLibraryScreen(select: true, single: !multi, max: max),
+      ),
+    );
+    return (picked ?? []).take(max).toList();
+  }
+  // المجلد قبل الرفع: يظهر آخر مجلد مختار، ويمكن اختيار غيره أو إنشاء مجلد جديد
+  final folder = await pickMediaFolder(context);
+  if (folder == null || !context.mounted) return [];
+  List<(Uint8List, String)> files;
+  try {
+    files = await _pickFromDevice(source, multi: multi);
+  } catch (_) {
+    toast('تعذّر فتح ${source == 'camera' ? 'الكاميرا' : 'الصور'}. اسمح للتطبيق من الإعدادات.', error: true);
+    return [];
+  }
+  if (files.isEmpty || !context.mounted) return [];
+  files = files.take(multi ? max : 1).toList();
+  onStart?.call(files.length);
+  return uploadMedia(context, files, folder.id, alt: alt, onProgress: onProgress);
+}
+
+// ===================== صور المنتج =====================
+
+/// صور المنتج في الإضافة/التعديل. الشكل المحفوظ مثل الخادم: [{url, media_id, alt, thumb?}] — الأولى هي الرئيسية (حد 20).
 class ProductImagesEditor extends StatefulWidget {
   const ProductImagesEditor({super.key, required this.images, required this.onChanged, this.altOf});
 
@@ -18,14 +137,6 @@ class ProductImagesEditor extends StatefulWidget {
 
   /// النص البديل الافتراضي (اسم المنتج)
   final String Function()? altOf;
-
-  /// آخر مجلد رُفعت إليه الصور (يبقى مختاراً للمرة القادمة)
-  static int? lastFolder;
-  static String? lastFolderName;
-
-  /// للاختبارات: بديل اختيار الصور من الجهاز
-  @visibleForTesting
-  static Future<List<(Uint8List, String)>> Function(String source)? debugPicker;
 
   @override
   State<ProductImagesEditor> createState() => _ProductImagesEditorState();
@@ -36,88 +147,37 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
 
   List<Map<String, dynamic>> get images => widget.images;
 
-  Future<List<(Uint8List, String)>> _pick(String source) async {
-    if (ProductImagesEditor.debugPicker != null) return ProductImagesEditor.debugPicker!(source);
-    final picker = ImagePicker();
-    final files = source == 'camera'
-        ? [?await picker.pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 2000)]
-        : await picker.pickMultiImage(imageQuality: 85, maxWidth: 2000, limit: 20);
-    return [for (final x in files) (await x.readAsBytes(), x.name.toLowerCase().endsWith('.png') ? x.name : '${x.name.split('.').first}.jpg')];
-  }
-
   Future<void> _add() async {
     final alt = widget.altOf?.call() ?? '';
     if (images.length >= 20) {
       toast('الحد الأقصى 20 صورة للمنتج.', error: true);
       return;
     }
-    final source = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(key: const Key('img_camera'), leading: const Icon(Icons.photo_camera_rounded), title: const Text('تصوير المنتج'), onTap: () => Navigator.pop(c, 'camera')),
-            ListTile(key: const Key('img_gallery'), leading: const Icon(Icons.photo_library_rounded), title: const Text('من الصور (عدة صور)'), onTap: () => Navigator.pop(c, 'gallery')),
-            ListTile(
-              key: const Key('img_library'),
-              leading: const Icon(Icons.perm_media_rounded),
-              title: const Text('من مكتبة الوسائط'),
-              subtitle: const Text('صور مرفوعة سابقاً في المتجر'),
-              onTap: () => Navigator.pop(c, 'library'),
-            ),
-          ],
-        ),
-      ),
-    );
+    final source = await chooseImageSource(context, cameraLabel: 'تصوير المنتج');
     if (source == null || !mounted) return;
-    if (source == 'library') {
-      final picked = await Navigator.of(context).push<List<Map<String, dynamic>>>(MaterialPageRoute(builder: (_) => const MediaLibraryScreen(select: true)));
-      if (picked == null || picked.isEmpty) return;
-      final have = images.map((i) => i['media_id']).toSet();
-      widget.onChanged(
-        [
-          ...images,
-          for (final m in picked)
-            if (!have.contains(m['id'])) {'url': m['url'], 'thumb': m['thumb'], 'media_id': m['id'], 'alt': m['alt'] ?? alt},
-        ].take(20).toList(),
-      );
-      return;
-    }
-    // المجلد قبل الرفع: يظهر آخر مجلد مختار، ويمكن اختيار غيره أو إنشاء مجلد جديد
-    final folder = await pickMediaFolder(context);
-    if (folder == null || !mounted) return;
-    List<(Uint8List, String)> files;
-    try {
-      files = await _pick(source);
-    } catch (_) {
-      toast('تعذّر فتح ${source == 'camera' ? 'الكاميرا' : 'الصور'}. اسمح للتطبيق من الإعدادات.', error: true);
-      return;
-    }
-    if (files.isEmpty || !mounted) return;
-    files = files.take(20 - images.length).toList();
-    final api = apiOf(context);
-    setState(() {
-      uploading = files.length;
-      done = 0;
-    });
-    var list = [...images];
-    for (final f in files) {
-      try {
-        final r = await api.upload('admin/media', 'file', f.$1, f.$2, fields: {'folder_id': ?folder.id?.toString(), if (alt.isNotEmpty) 'alt': alt});
-        final m = Map<String, dynamic>.from(r['file'] as Map);
-        list = [
-          ...list,
-          {'url': m['url'], 'thumb': m['thumb'], 'media_id': m['id'], 'alt': m['alt'] ?? alt},
-        ];
-        widget.onChanged(list);
-      } on ApiException catch (e) {
-        toast(e.message, error: true);
-      }
-      if (mounted) setState(() => done++);
-    }
+    final got = await obtainMedia(
+      context,
+      source,
+      max: 20 - images.length,
+      alt: alt,
+      onStart: (n) => setState(() {
+        uploading = n;
+        done = 0;
+      }),
+      onProgress: (d) {
+        if (mounted) setState(() => done = d);
+      },
+    );
     if (mounted) setState(() => uploading = 0);
+    if (got.isEmpty) return;
+    final have = images.map((i) => i['media_id']).toSet();
+    widget.onChanged(
+      [
+        ...images,
+        for (final m in got)
+          if (!have.contains(m['id'])) {'url': m['url'], 'thumb': m['thumb'], 'media_id': m['id'], 'alt': m['alt'] ?? alt},
+      ].take(20).toList(),
+    );
   }
 
   void _menu(int i) async {
@@ -136,17 +196,36 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
                 onTap: () => Navigator.pop(c, 'main'),
               ),
             ListTile(
+              key: const Key('img_replace'),
+              leading: const Icon(Icons.swap_horiz_rounded, color: Brand.teal),
+              title: const Text('تغيير الصورة'),
+              subtitle: const Text('تصوير أو من الصور أو من مكتبة الصور'),
+              onTap: () => Navigator.pop(c, 'replace'),
+            ),
+            ListTile(
               key: const Key('img_remove'),
               leading: const Icon(Icons.delete_outline_rounded, color: Brand.red),
               title: const Text('إزالة من المنتج'),
-              subtitle: const Text('تبقى في مكتبة الوسائط'),
+              subtitle: const Text('تبقى في مكتبة الصور'),
               onTap: () => Navigator.pop(c, 'remove'),
             ),
           ],
         ),
       ),
     );
-    if (a == null) return;
+    if (a == null || !mounted) return;
+    if (a == 'replace') {
+      final source = await chooseImageSource(context, cameraLabel: 'تصوير المنتج', multi: false);
+      if (source == null || !mounted) return;
+      final alt = widget.altOf?.call() ?? '';
+      final got = await obtainMedia(context, source, multi: false, max: 1, alt: alt);
+      if (got.isEmpty) return;
+      final m = got.first;
+      final l = [...images];
+      l[i] = {'url': m['url'], 'thumb': m['thumb'], 'media_id': m['id'], 'alt': m['alt'] ?? alt};
+      widget.onChanged(l);
+      return;
+    }
     final l = [...images];
     final x = l.removeAt(i);
     if (a == 'main') l.insert(0, x);
@@ -227,8 +306,52 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
   }
 }
 
+// ===================== المجلدات: شبكة مثل ويندوز =====================
+
 /// مجلد مكتبة الوسائط: {id: null} = المجلد الرئيسي
 typedef MediaFolder = ({int? id, String name});
+
+/// أيقونة مجلد كبيرة مع الاسم (مثل مجلدات ويندوز)
+class FolderTile extends StatelessWidget {
+  const FolderTile({super.key, required this.name, this.info, required this.onTap, this.selected = false, this.icon = Icons.folder_rounded, this.color = Brand.sun});
+
+  final String name;
+  final String? info;
+  final VoidCallback onTap;
+  final bool selected;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+        decoration: BoxDecoration(
+          color: selected ? Brand.teal.withValues(alpha: .1) : null,
+          borderRadius: BorderRadius.circular(14),
+          border: selected ? Border.all(color: Brand.teal, width: 1.5) : null,
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 50),
+            Text(
+              name,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.2),
+            ),
+            if (info != null) Text(info!, maxLines: 1, style: TextStyle(fontSize: 10.5, color: cs.outline)),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// اختيار مجلد للرفع من المجلدات الموجودة (all_folders) أو إنشاء مجلد جديد ← POST admin/media/folders
 Future<MediaFolder?> pickMediaFolder(BuildContext context) async {
@@ -260,10 +383,10 @@ class _FolderSheet extends StatefulWidget {
   State<_FolderSheet> createState() => _FolderSheetState();
 }
 
-/// تصفّح المجلدات مثل الملفات: ضغطة على مجلد = الدخول إليه، «مجلد جديد» يُنشأ داخل المجلد الحالي، «ارفع هنا» يختار المجلد الحالي
+/// تصفّح المجلدات كشبكة: ضغطة على مجلد = الدخول إليه، «مجلد جديد» يُنشأ داخل المجلد الحالي، «ارفع هنا» يختار المجلد الحالي
 class _FolderSheetState extends State<_FolderSheet> {
   late final all = [...widget.all];
-  late int? cur = all.any((f) => f['id'] == ProductImagesEditor.lastFolder) ? ProductImagesEditor.lastFolder : null;
+  late int? cur = all.any((f) => f['id'] == MediaPrefs.lastFolder) ? MediaPrefs.lastFolder : null;
 
   Map<String, dynamic>? byId(int? id) => id == null ? null : all.where((f) => f['id'] == id).firstOrNull;
 
@@ -296,8 +419,8 @@ class _FolderSheetState extends State<_FolderSheet> {
   }
 
   void _choose() {
-    ProductImagesEditor.lastFolder = cur;
-    ProductImagesEditor.lastFolderName = curName;
+    MediaPrefs.lastFolder = cur;
+    MediaPrefs.lastFolderName = curName;
     Navigator.pop(context, (id: cur, name: curName));
   }
 
@@ -307,19 +430,15 @@ class _FolderSheetState extends State<_FolderSheet> {
     final kids = children;
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: .7,
+      initialChildSize: .75,
       maxChildSize: .92,
       builder: (c, scroll) => Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text('اختر مجلد الصور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                ),
-                FilledButton.tonalIcon(key: const Key('folder_new'), onPressed: _create, icon: const Icon(Icons.create_new_folder_rounded), label: const Text('مجلد جديد هنا')),
-              ],
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('اختر المجلد اللي تنرفع فيه الصور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             ),
           ),
           // المسار: الرئيسي › سماعات › سوني (ضغطة للرجوع)
@@ -340,38 +459,33 @@ class _FolderSheetState extends State<_FolderSheet> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView(
+            child: GridView.count(
+              key: const Key('folder_grid'),
               controller: scroll,
+              crossAxisCount: 3,
+              childAspectRatio: .95,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              padding: const EdgeInsets.all(12),
               children: [
                 if (cur != null)
-                  ListTile(
+                  FolderTile(
                     key: const Key('folder_up'),
-                    leading: const Icon(Icons.arrow_upward_rounded),
-                    title: const Text('رجوع للمجلد السابق'),
+                    name: 'رجوع',
+                    icon: Icons.drive_folder_upload_rounded,
+                    color: cs.outline,
                     onTap: () => setState(() => cur = (byId(cur)?['parent_id'] as num?)?.toInt()),
                   ),
+                FolderTile(key: const Key('folder_new'), name: 'مجلد جديد', icon: Icons.create_new_folder_rounded, color: Brand.teal, onTap: _create),
                 for (final f in kids)
-                  ListTile(
+                  FolderTile(
                     key: Key('folder_${f['id']}'),
-                    leading: const Icon(Icons.folder_rounded, color: Brand.sun, size: 30),
-                    title: Text(f['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Builder(
-                      builder: (_) {
-                        final n = all.where((x) => x['parent_id'] == f['id']).length;
-                        return Text(n == 0 ? 'فارغ من المجلدات' : '$n مجلد داخله', style: TextStyle(fontSize: 12, color: cs.outline));
-                      },
-                    ),
-                    trailing: const Icon(Icons.chevron_left_rounded),
+                    name: f['name'].toString(),
+                    info: () {
+                      final n = all.where((x) => x['parent_id'] == f['id']).length;
+                      return n == 0 ? null : '$n مجلد';
+                    }(),
                     onTap: () => setState(() => cur = (f['id'] as num).toInt()),
-                  ),
-                if (kids.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(
-                      'لا توجد مجلدات هنا — ارفع هنا أو أنشئ مجلداً جديداً',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: cs.outline),
-                    ),
                   ),
               ],
             ),
@@ -397,21 +511,27 @@ class _FolderSheetState extends State<_FolderSheet> {
   }
 }
 
-/// مكتبة الوسائط (GET admin/media?folder=): تصفّح المجلدات والصور. مع select = اختيار صور وإرجاعها.
+// ===================== مكتبة الصور =====================
+
+/// مكتبة الصور (GET admin/media?folder=): المجلدات كشبكة ثم الصور. «مجلد جديد» و«رفع هنا» داخل المجلد المفتوح.
+/// مع select = اختيار صور وإرجاعها (single = صورة واحدة تُرجع بالضغط).
 class MediaLibraryScreen extends StatefulWidget {
-  const MediaLibraryScreen({super.key, this.select = false});
+  const MediaLibraryScreen({super.key, this.select = false, this.single = false, this.max = 20});
 
   final bool select;
+  final bool single;
+  final int max;
 
   @override
   State<MediaLibraryScreen> createState() => _MediaLibraryScreenState();
 }
 
 class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
-  int? folder = ProductImagesEditor.lastFolder;
+  int? folder = MediaPrefs.lastFolder;
   Map<String, dynamic>? data;
   String? error;
   final picked = <int, Map<String, dynamic>>{};
+  int uploading = 0, done = 0;
 
   @override
   void initState() {
@@ -425,6 +545,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       final r = await apiOf(context).get('admin/media', {'folder': folder});
       if (mounted) setState(() => data = r);
     } on ApiException catch (e) {
+      // المجلد المحفوظ حُذف: نرجع للرئيسي
+      if (folder != null) {
+        folder = null;
+        MediaPrefs.lastFolder = null;
+        return _load();
+      }
       if (mounted) setState(() => error = e.message);
     }
   }
@@ -433,31 +559,108 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     final name = await promptText(context, 'مجلد جديد هنا', hint: 'مثال: سماعات');
     if (name == null || name.trim().isEmpty || !mounted) return;
     try {
-      await apiOf(context).post('admin/media/folders', {'name': name.trim(), 'parent_id': ?folder});
-      _load();
+      final r = await apiOf(context).post('admin/media/folders', {'name': name.trim(), 'parent_id': ?folder});
+      final f = r['folder'] is Map ? r['folder'] as Map : const {};
+      // الدخول للمجلد الجديد مباشرة
+      _open((f['id'] as num?)?.toInt() ?? folder);
     } on ApiException catch (e) {
       toast(e.message, error: true);
     }
   }
 
-  void _open(int? id) {
-    folder = id;
-    data = null;
+  /// رفع صور من الجوال داخل المجلد المفتوح (وتُحدَّد تلقائياً عند الاختيار)
+  Future<void> _uploadHere() async {
+    final source = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(key: const Key('up_camera'), leading: const Icon(Icons.photo_camera_rounded), title: const Text('تصوير'), onTap: () => Navigator.pop(c, 'camera')),
+            ListTile(key: const Key('up_gallery'), leading: const Icon(Icons.photo_library_rounded), title: const Text('من صور الجوال'), onTap: () => Navigator.pop(c, 'gallery')),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    List<(Uint8List, String)> files;
+    try {
+      files = await _pickFromDevice(source, multi: !widget.single);
+    } catch (_) {
+      toast('تعذّر فتح ${source == 'camera' ? 'الكاميرا' : 'الصور'}. اسمح للتطبيق من الإعدادات.', error: true);
+      return;
+    }
+    if (files.isEmpty || !mounted) return;
+    setState(() {
+      uploading = files.length;
+      done = 0;
+    });
+    final got = await uploadMedia(context, files, folder, onProgress: (d) => mounted ? setState(() => done = d) : null);
+    if (!mounted) return;
+    setState(() => uploading = 0);
+    MediaPrefs.lastFolder = folder;
+    if (widget.select && got.isNotEmpty) {
+      if (widget.single) {
+        Navigator.pop(context, [got.first]);
+        return;
+      }
+      for (final m in got) {
+        if (picked.length < widget.max) picked[(m['id'] as num).toInt()] = m;
+      }
+    }
     _load();
+  }
+
+  void _open(int? id) {
+    setState(() {
+      folder = id;
+      data = null;
+    });
+    MediaPrefs.lastFolder = id;
+    _load();
+  }
+
+  void _tapFile(Map<String, dynamic> m) {
+    if (!widget.select) return;
+    if (widget.single) {
+      Navigator.pop(context, [m]);
+      return;
+    }
+    final id = (m['id'] as num).toInt();
+    setState(() {
+      if (picked.containsKey(id)) {
+        picked.remove(id);
+      } else if (picked.length < widget.max) {
+        picked[id] = m;
+      } else {
+        toast('الحد الأقصى ${widget.max} صورة.', error: true);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final d = data;
     final crumbs = ((d?['breadcrumbs'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final folders = ((d?['folders'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final files = ((d?['files'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final parent = crumbs.length >= 2 ? (crumbs[crumbs.length - 2]['id'] as num?)?.toInt() : null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.select ? 'اختر صوراً' : 'مكتبة الوسائط'),
+        title: Text(widget.select ? (widget.single ? 'اختر صورة' : 'اختر الصور') : 'مكتبة الصور'),
         actions: [IconButton(key: const Key('media_new_folder'), tooltip: 'مجلد جديد هنا', onPressed: _newFolder, icon: const Icon(Icons.create_new_folder_rounded))],
       ),
-      bottomNavigationBar: widget.select
+      floatingActionButton: uploading > 0
+          ? FloatingActionButton.extended(
+              onPressed: null,
+              icon: const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              label: Text('رفع $done/$uploading…'),
+            )
+          : FloatingActionButton.extended(key: const Key('media_upload_here'), heroTag: 'media-up', onPressed: _uploadHere, icon: const Icon(Icons.cloud_upload_rounded), label: const Text('رفع هنا')),
+      floatingActionButtonLocation: widget.select && !widget.single ? FloatingActionButtonLocation.startFloat : FloatingActionButtonLocation.endFloat,
+      bottomNavigationBar: widget.select && !widget.single
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -465,7 +668,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                   key: const Key('media_done'),
                   onPressed: picked.isEmpty ? null : () => Navigator.pop(context, picked.values.toList()),
                   icon: const Icon(Icons.check_rounded),
-                  label: Text(picked.isEmpty ? 'اختر الصور' : 'إضافة ${picked.length} للمنتج'),
+                  label: Text(picked.isEmpty ? 'اختر الصور' : 'إضافة ${picked.length}'),
                 ),
               ),
             )
@@ -485,35 +688,48 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                       children: [
                         TextButton.icon(onPressed: () => _open(null), icon: const Icon(Icons.home_rounded, size: 18), label: const Text('الرئيسي')),
                         for (final b in crumbs) ...[
-                          const Icon(Icons.chevron_left_rounded, size: 18),
+                          Icon(Icons.chevron_left_rounded, size: 18, color: cs.outline),
                           TextButton(onPressed: () => _open((b['id'] as num?)?.toInt()), child: Text(b['name'].toString())),
                         ],
                       ],
                     ),
                   ),
                 ),
+                // المجلدات كشبكة (مثل ويندوز)
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverList.list(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                  sliver: SliverGrid.count(
+                    crossAxisCount: 4,
+                    childAspectRatio: .82,
+                    mainAxisSpacing: 4,
+                    crossAxisSpacing: 4,
                     children: [
-                      for (final f in folders)
-                        ListTile(
-                          key: Key('mf_${f['id']}'),
-                          leading: const Icon(Icons.folder_rounded, color: Brand.sun),
-                          title: Text(f['name'].toString()),
-                          trailing: const Icon(Icons.chevron_left_rounded),
-                          onTap: () => _open((f['id'] as num).toInt()),
-                        ),
+                      if (folder != null) FolderTile(key: const Key('mf_up'), name: 'رجوع', icon: Icons.drive_folder_upload_rounded, color: cs.outline, onTap: () => _open(parent)),
+                      for (final f in folders) FolderTile(key: Key('mf_${f['id']}'), name: f['name'].toString(), info: '${f['files'] ?? 0} صورة', onTap: () => _open((f['id'] as num).toInt())),
+                      FolderTile(key: const Key('mf_new'), name: 'مجلد جديد', icon: Icons.create_new_folder_rounded, color: Brand.teal, onTap: _newFolder),
                     ],
                   ),
                 ),
-                if (files.isEmpty && folders.isEmpty)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: EmptyView(icon: Icons.photo_outlined, text: 'لا توجد صور في هذا المجلد'),
+                if (files.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                      child: Text('الصور (${files.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                if (files.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'لا توجد صور في هذا المجلد — اضغط «رفع هنا»',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: cs.outline),
+                      ),
+                    ),
                   ),
                 SliverPadding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
                   sliver: SliverGrid.count(
                     crossAxisCount: 3,
                     mainAxisSpacing: 8,
@@ -522,12 +738,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                       for (final m in files)
                         InkWell(
                           key: Key('mi_${m['id']}'),
-                          onTap: widget.select
-                              ? () => setState(() {
-                                  final id = (m['id'] as num).toInt();
-                                  picked.containsKey(id) ? picked.remove(id) : picked[id] = m;
-                                })
-                              : null,
+                          onTap: () => _tapFile(m),
                           borderRadius: BorderRadius.circular(12),
                           child: Stack(
                             fit: StackFit.expand,

@@ -511,10 +511,13 @@ void main() {
     await phone(t);
     final env = TestEnv(role: 'owner');
     usedScanner = (_) async => '356789012345678';
-    usedImagePicker = (_) async => (Uint8List.fromList([1, 2]), 'p.jpg');
+    mediaDevicePicker = (_) async => [
+      (Uint8List.fromList([1, 2]), 'p.jpg'),
+    ];
+    MediaPrefs.lastFolder = null;
     addTearDown(() {
       usedScanner = null;
-      usedImagePicker = null;
+      mediaDevicePicker = null;
     });
     env.server
       ..on(
@@ -540,6 +543,17 @@ void main() {
         },
       )
       ..on(
+        'GET',
+        '/api/mobile/admin/media',
+        (_) => {
+          'folders': [],
+          'files': [],
+          'all_folders': [
+            {'id': 7, 'parent_id': null, 'name': 'مستعمل'},
+          ],
+        },
+      )
+      ..on(
         'POST',
         '/api/mobile/admin/media',
         (_) => {
@@ -562,8 +576,15 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('used_image')));
     await t.pumpAndSettle();
+    // تصوير / من الصور / من مكتبة الصور
+    expect(find.byKey(const Key('img_library')), findsOneWidget);
     await t.tap(find.text('تصوير الجهاز'));
     await t.pumpAndSettle();
+    // المجلدات كشبكة ← الدخول لمجلد «مستعمل» ← ارفع هنا
+    expect(find.byKey(const Key('folder_grid')), findsOneWidget);
+    await tap(t, find.byKey(const Key('folder_7')));
+    await tap(t, find.byKey(const Key('folder_pick')));
+    expect(env.server.calls('POST', '/api/mobile/admin/media').single.body, contains('name="folder_id"\r\n\r\n7'));
     await t.enterText(find.byKey(const Key('used_name')), 'سامسونج S22');
     await t.enterText(find.byKey(const Key('used_cost')), '٩٠');
     await t.enterText(find.byKey(const Key('used_price')), '120');
@@ -649,12 +670,12 @@ void main() {
   testWidgets('صور المنتج: اختيار مجلد أو إنشاء جديد ← رفع الصور ← تُحفظ مع المنتج', (t) async {
     await phone(t);
     final env = TestEnv(role: 'owner');
-    ProductImagesEditor.lastFolder = null;
-    ProductImagesEditor.debugPicker = (src) async => [
+    MediaPrefs.lastFolder = null;
+    mediaDevicePicker = (src) async => [
       (Uint8List.fromList([1, 2, 3]), 'a.jpg'),
       (Uint8List.fromList([4, 5]), 'b.jpg'),
     ];
-    addTearDown(() => ProductImagesEditor.debugPicker = null);
+    addTearDown(() => mediaDevicePicker = null);
     var n = 100;
     env.server
       ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
@@ -716,7 +737,7 @@ void main() {
     expect(utf8.decode(ups.first.bodyBytes), allOf(contains('name="alt"'), contains('\r\n\r\nشاحن\r\n')));
     expect(find.text('صور المنتج (2)'), findsOneWidget);
     expect(find.text('الرئيسية'), findsOneWidget);
-    expect(ProductImagesEditor.lastFolder, 9);
+    expect(MediaPrefs.lastFolder, 9);
     // الثانية تصبح الرئيسية
     await tap(t, find.byKey(const Key('img_1')));
     await tap(t, find.byKey(const Key('img_main')));
@@ -843,5 +864,104 @@ void main() {
     expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters['q'], '6291234567890');
     expect(find.text('6291234567890'), findsOneWidget);
     expect(find.byKey(const Key('search_scan')), findsNothing); // صار زر المسح ✕
+  });
+  testWidgets('مكتبة الصور: صورة الجهاز المستعمل من مجلد معيّن، وتغيير صورة المنتج من المكتبة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    MediaPrefs.lastFolder = null;
+    env.server
+      ..on('GET', '/api/mobile/admin/media', (r) {
+        final f = r.url.queryParameters['folder'];
+        return f == '3'
+            ? {
+                'breadcrumbs': [
+                  {'id': 3, 'name': 'سماعات'},
+                ],
+                'folders': [],
+                'files': [
+                  {'id': 31, 'url': '/m/31.jpg', 'thumb': '/m/t31.jpg', 'alt': 'سماعة'},
+                  {'id': 32, 'url': '/m/32.jpg', 'thumb': '/m/t32.jpg'},
+                ],
+              }
+            : {
+                'breadcrumbs': [],
+                'folders': [
+                  {'id': 3, 'name': 'سماعات', 'files': 2, 'folders': 0},
+                ],
+                'files': [],
+              };
+      })
+      ..on(
+        'POST',
+        '$base/used',
+        (_) => {
+          'message': 'تم',
+          'device': {'id': 5},
+        },
+      )
+      ..on('GET', '$base/used', (_) => {'devices': [], 'summary': {}});
+    await t.pumpWidget(
+      env.wrap(
+        Builder(
+          builder: (c) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => const UsedDeviceEditor())),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await tap(t, find.text('open'));
+    await tap(t, find.byKey(const Key('used_image')));
+    await tap(t, find.byKey(const Key('img_library')));
+    // المجلدات شبكة ← الدخول للمجلد ← ضغطة على الصورة تختارها مباشرة
+    await tap(t, find.byKey(const Key('mf_3')));
+    expect(find.byKey(const Key('media_upload_here')), findsOneWidget);
+    await tap(t, find.byKey(const Key('mi_32')));
+    await t.enterText(find.byKey(const Key('used_name')), 'آيفون');
+    await t.enterText(find.byKey(const Key('used_cost')), '90');
+    await t.enterText(find.byKey(const Key('used_price')), '120');
+    await tap(t, find.byKey(const Key('used_save')));
+    expect(env.server.bodyOf(env.server.calls('POST', '$base/used').single)['media_id'], 32);
+    expect(MediaPrefs.lastFolder, 3);
+
+    // صورة المنتج: «تغيير الصورة» من المكتبة (المجلد الأخير يفتح مباشرة)
+    env.server
+      ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+      ..on(
+        'POST',
+        '/api/mobile/admin/products/9',
+        (_) => {
+          'message': 'تم',
+          'product': {'id': 9},
+        },
+      );
+    await t.pumpWidget(
+      env.wrap(
+        const ProductEditScreen(
+          product: {
+            'id': 9,
+            'name_ar': 'سماعة',
+            'price': 10,
+            'stock_qty': 1,
+            'images': [
+              {'url': '/m/old.jpg', 'media_id': 5, 'alt': 'قديمة'},
+            ],
+          },
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('img_0')));
+    await tap(t, find.byKey(const Key('img_replace')));
+    await tap(t, find.byKey(const Key('img_library')));
+    await tap(t, find.byKey(const Key('mi_31')));
+    await tap(t, find.text('حفظ').last);
+    expect(env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/9').single)['images'], [
+      {'url': '/m/31.jpg', 'media_id': 31, 'alt': 'سماعة'},
+    ]);
   });
 }

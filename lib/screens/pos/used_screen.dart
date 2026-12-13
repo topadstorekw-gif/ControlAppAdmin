@@ -1,12 +1,10 @@
-import 'dart:typed_data';
-
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../catalog/product_images.dart';
 import 'pos_core.dart';
 import 'scan_screen.dart';
 
@@ -222,9 +220,7 @@ class UsedDeviceEditor extends StatefulWidget {
   State<UsedDeviceEditor> createState() => _UsedDeviceEditorState();
 }
 
-/// للاختبارات: بديل اختيار الصورة والماسح
-@visibleForTesting
-Future<(Uint8List, String)?> Function(String source)? usedImagePicker;
+/// للاختبارات: بديل الماسح (الصورة: `mediaDevicePicker` في product_images)
 @visibleForTesting
 Future<String?> Function(BuildContext context)? usedScanner;
 
@@ -237,7 +233,7 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
   late final qty = TextEditingController(text: '${d?['stock'] ?? 1}');
   late final serials = TextEditingController(text: ((d?['serials'] as List?) ?? []).join('\n'));
   int? mediaId;
-  Uint8List? preview;
+  String? preview; // رابط الصورة المختارة/المرفوعة
   bool removeImage = false, busy = false, uploading = false;
   Map<String, dynamic> errors = {};
 
@@ -258,26 +254,9 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
     });
   }
 
+  /// صورة الجهاز: تصوير / من صور الجوال (← اختيار مجلد ثم رفع) / من مكتبة الصور (المجلدات)
   Future<void> _pickImage() async {
-    final source = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(leading: const Icon(Icons.photo_camera_rounded), title: const Text('تصوير الجهاز'), onTap: () => Navigator.pop(c, 'camera')),
-            ListTile(leading: const Icon(Icons.photo_library_rounded), title: const Text('من الصور'), onTap: () => Navigator.pop(c, 'gallery')),
-            if (mediaId != null || (d?['image'] != null && !removeImage))
-              ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: Brand.red),
-                title: const Text('حذف الصورة'),
-                onTap: () => Navigator.pop(c, 'remove'),
-              ),
-          ],
-        ),
-      ),
-    );
+    final source = await chooseImageSource(context, cameraLabel: 'تصوير الجهاز', multi: false, canRemove: mediaId != null || (d?['image'] != null && !removeImage));
     if (source == null || !mounted) return;
     if (source == 'remove') {
       setState(() {
@@ -287,34 +266,16 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
       });
       return;
     }
-    (Uint8List, String)? f;
-    try {
-      if (usedImagePicker != null) {
-        f = await usedImagePicker!(source);
-      } else {
-        final x = await ImagePicker().pickImage(source: source == 'camera' ? ImageSource.camera : ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
-        if (x != null) f = (await x.readAsBytes(), x.name.toLowerCase().endsWith('.png') ? x.name : '${x.name.split('.').first}.jpg');
-      }
-    } catch (_) {
-      toast('تعذّر فتح ${source == 'camera' ? 'الكاميرا' : 'الصور'}. اسمح للتطبيق من الإعدادات.', error: true);
-      return;
-    }
-    if (f == null || !mounted) return;
-    setState(() => uploading = true);
-    try {
-      final r = await apiOf(context).upload('admin/media', 'file', f.$1, f.$2);
-      final m = mapOf(r['file']);
-      if (!mounted) return;
-      setState(() {
-        mediaId = n(m['id']).toInt();
-        preview = f!.$1;
+    final got = await obtainMedia(context, source, multi: false, max: 1, alt: name.text.trim(), onStart: (_) => setState(() => uploading = true));
+    if (!mounted) return;
+    setState(() {
+      uploading = false;
+      if (got.isNotEmpty) {
+        mediaId = n(got.first['id']).toInt();
+        preview = (got.first['thumb'] ?? got.first['url'])?.toString() ?? '';
         removeImage = false;
-      });
-    } on ApiException catch (e) {
-      toast(e.message, error: true);
-    } finally {
-      if (mounted) setState(() => uploading = false);
-    }
+      }
+    });
   }
 
   Future<void> _save() async {
@@ -393,11 +354,7 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
                 child: uploading
                     ? const Center(child: CircularProgressIndicator.adaptive())
                     : preview != null
-                    ? Image.memory(
-                        preview!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const Icon(Icons.image_rounded, color: Brand.teal, size: 40),
-                      )
+                    ? NetImage(preview!.isEmpty ? null : preview, size: 120, radius: 16)
                     : hasImg
                     ? NetImage(d!['image'].toString(), size: 120, radius: 16)
                     : const Column(
