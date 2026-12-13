@@ -35,8 +35,8 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProviderStateMixin {
-  static const _tabs = ['رأس المال', 'الأرباح', 'حسب المنتج', 'حسب الفاتورة', 'المستحقات', 'حركة المخزون'];
-  static const _ranged = {1, 2, 3, 5};
+  static const _tabs = ['رأس المال', 'رأس المال حسب المنتج', 'الأرباح', 'حسب المنتج', 'حسب الفاتورة', 'المستحقات', 'حركة المخزون'];
+  static const _ranged = {2, 3, 4, 6};
   late final tabs = TabController(length: _tabs.length, vsync: this, initialIndex: widget.initial)..addListener(() => setState(() {}));
   Range range = monthRange();
 
@@ -65,6 +65,7 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
             controller: tabs,
             children: [
               const _Capital(),
+              const CapitalProducts(),
               _Profit(range: range),
               _Products(range: range),
               _Invoices(range: range),
@@ -244,6 +245,154 @@ class _CapitalState extends State<_Capital> with Loader, AutomaticKeepAliveClien
             ),
           ),
           if (n(inv['missing_cost']) > 0) _warn('${inv['missing_cost']} منتج بدون سعر تكلفة — رأس المال أقل من الحقيقة. أضف التكلفة من صفحة المنتجات.'),
+        ],
+      );
+    });
+  }
+}
+
+// ===== رأس المال حسب المنتج: المنتج، الكمية، سعر الشراء، المجموع + المجموع النهائي (يشمل المخفي والمستعمل) =====
+
+class CapitalProducts extends StatefulWidget {
+  const CapitalProducts({super.key});
+
+  @override
+  State<CapitalProducts> createState() => _CapitalProductsState();
+}
+
+class _CapitalProductsState extends State<CapitalProducts> with Loader, AutomaticKeepAliveClientMixin {
+  String kind = 'all', q = '';
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/capital-products');
+
+  static const _num = TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]);
+
+  Widget _row(List<Widget> cells, {Key? key, Color? color, EdgeInsets pad = const EdgeInsets.symmetric(horizontal: 12, vertical: 8)}) => Container(
+    key: key,
+    color: color,
+    padding: pad,
+    child: Row(
+      children: [
+        Expanded(flex: 10, child: cells[0]),
+        Expanded(flex: 3, child: Center(child: cells[1])),
+        Expanded(flex: 5, child: Center(child: cells[2])),
+        Expanded(
+          flex: 5,
+          child: Align(alignment: AlignmentDirectional.centerEnd, child: cells[3]),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final cs = Theme.of(context).colorScheme;
+    return body((d) {
+      final all = ((d['items'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final nq = NumInput.norm(q).trim().toLowerCase();
+      final items = all
+          .where((i) => kind == 'all' || (kind == 'used') == (i['used'] == true))
+          .where((i) => nq.isEmpty || '${i['name']} ${i['variant'] ?? ''} ${i['ram'] ?? ''}'.toLowerCase().contains(nq))
+          .toList();
+      final total = items.fold<num>(0, (a, i) => a + n(i['capital']));
+      final units = items.fold<num>(0, (a, i) => a + n(i['qty']));
+      final hasUsed = all.any((i) => i['used'] == true);
+      const head = TextStyle(fontSize: 12, fontWeight: FontWeight.w800);
+      return Column(
+        children: [
+          SearchField(hint: 'ابحث عن منتج', onChanged: (v) => setState(() => q = v)),
+          if (hasUsed)
+            FilterChips(
+              key: const Key('cp_kind'),
+              value: kind,
+              options: [('all', 'الكل', null), ('new', 'المنتجات', null), ('used', 'الأجهزة المستعملة', null)],
+              onChanged: (v) => setState(() => kind = v),
+            ),
+          if (n(d['missing_cost']) > 0) _warn('${d['missing_cost']} منتج بدون سعر شراء — مجموعه 0 ورأس المال أقل من الحقيقة.'),
+          _row(const [Text('المنتج', style: head), Text('الكمية', style: head), Text('سعر الشراء', style: head), Text('المجموع', style: head)], color: cs.surfaceContainerHighest),
+          Expanded(
+            child: items.isEmpty
+                ? const EmptyView(icon: Icons.inventory_2_outlined, text: 'لا توجد بضاعة')
+                : RefreshIndicator(
+                    onRefresh: reload,
+                    child: ListView.separated(
+                      key: const Key('cp_list'),
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, k) {
+                        final i = items[k];
+                        final sub = [if ((i['variant'] ?? '').toString().isNotEmpty) i['variant'], if ((i['ram'] ?? '').toString().isNotEmpty) i['ram']].join(' · ');
+                        return _row(key: Key('cp_${i['id']}_$k'), [
+                          Row(
+                            children: [
+                              NetImage(i['image']?.toString(), size: 34, radius: 8),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      i['name']?.toString() ?? '',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                    ),
+                                    if (i['used'] == true || sub.isNotEmpty)
+                                      Text(
+                                        [if (i['used'] == true) 'مستعمل', if (sub.isNotEmpty) sub].join(' · '),
+                                        style: TextStyle(fontSize: 11, color: i['used'] == true ? Brand.purple : cs.outline),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text('${i['qty'] ?? 0}', style: _num.copyWith(fontWeight: FontWeight.w700)),
+                          i['cost'] == null ? const Text('—', style: TextStyle(color: Brand.red)) : Text(moneyShort(i['cost']), style: _num),
+                          Text(moneyShort(i['capital']), style: _num.copyWith(fontWeight: FontWeight.w800)),
+                        ]);
+                      },
+                    ),
+                  ),
+          ),
+          // المجموع النهائي
+          Container(
+            key: const Key('cp_total'),
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            decoration: const BoxDecoration(gradient: Brand.header),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          kind == 'used' ? 'رأس مال المستعمل' : (kind == 'new' ? 'رأس مال المنتجات' : 'المجموع النهائي لرأس المال'),
+                          style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          '${items.length} صنف · $units قطعة${kind == 'all' && n(d['used_total']) > 0 ? ' · منها مستعمل ${money(d['used_total'])}' : ''}',
+                          style: const TextStyle(color: Brand.navy, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    money(total),
+                    style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w900, fontSize: 20),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       );
     });

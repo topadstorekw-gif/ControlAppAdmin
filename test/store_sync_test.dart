@@ -798,4 +798,35 @@ void main() {
     await tap(t, find.byKey(const Key('brand_pick_2')));
     expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters['brand'], '2');
   });
+  testWidgets('رأس المال حسب المنتج: الكمية × سعر الشراء + المجموع النهائي مع المستعمل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '$base/reports/capital-products',
+      (_) => {
+        'items': [
+          {'id': 1, 'name': 'سماعة', 'qty': 4, 'cost': 2.5, 'capital': 10.0, 'used': false},
+          {'id': 2, 'name': 'آيفون 13', 'qty': 1, 'cost': 120.0, 'capital': 120.0, 'used': true, 'ram': '128GB'},
+          {'id': 3, 'name': 'كيبل', 'qty': 3, 'cost': null, 'capital': 0.0, 'used': false},
+        ],
+        'total': 130.0,
+        'units': 8,
+        'used_total': 120.0,
+        'missing_cost': 1,
+      },
+    );
+    await t.pumpWidget(env.wrap(const Scaffold(body: CapitalProducts())));
+    await t.pumpAndSettle();
+    expect(find.text('سعر الشراء'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('cp_total')), matching: find.text('130.000 د.ك')), findsOneWidget);
+    expect(find.text('مستعمل · 128GB'), findsOneWidget);
+    expect(find.textContaining('بدون سعر شراء'), findsOneWidget);
+    await tap(t, find.descendant(of: find.byKey(const Key('cp_kind')), matching: find.text('الأجهزة المستعملة')));
+    expect(find.text('رأس مال المستعمل'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('cp_total')), matching: find.text('120.000 د.ك')), findsOneWidget);
+    expect(find.text('سماعة'), findsNothing);
+    await tap(t, find.descendant(of: find.byKey(const Key('cp_kind')), matching: find.text('المنتجات')));
+    expect(find.descendant(of: find.byKey(const Key('cp_total')), matching: find.text('10.000 د.ك')), findsOneWidget);
+  });
 }
