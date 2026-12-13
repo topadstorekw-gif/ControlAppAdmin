@@ -818,12 +818,12 @@ void main() {
     );
     await t.pumpWidget(env.wrap(const Scaffold(body: CapitalProducts())));
     await t.pumpAndSettle();
-    expect(find.text('سعر الشراء'), findsOneWidget);
+    expect(find.text('سعر الشراء'), findsWidgets);
     expect(find.descendant(of: find.byKey(const Key('cp_total')), matching: find.text('130.000 د.ك')), findsOneWidget);
-    expect(find.text('مستعمل · 128GB'), findsOneWidget);
+    expect(find.text('128GB'), findsOneWidget);
     expect(find.textContaining('بدون سعر شراء'), findsOneWidget);
     await tap(t, find.descendant(of: find.byKey(const Key('cp_kind')), matching: find.text('الأجهزة المستعملة')));
-    expect(find.text('رأس مال المستعمل'), findsOneWidget);
+    expect(find.text('مجموع رأس مال المستعمل'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('cp_total')), matching: find.text('120.000 د.ك')), findsOneWidget);
     expect(find.text('سماعة'), findsNothing);
     await tap(t, find.descendant(of: find.byKey(const Key('cp_kind')), matching: find.text('المنتجات')));

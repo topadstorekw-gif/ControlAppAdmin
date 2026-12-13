@@ -92,7 +92,7 @@
     المنتجات `_showHidden()` يجلب hidden_dash ويعيدها للقائمة (POST systempos/products/{id}/flags {in_dashboard:true}) عدا الأجهزة المستعملة (systempos/used).
     لا تُضف واجهة «مخفي من اللوحة» (رفضها المالك). شريط العلامات ظاهر دائماً (يعيد تحميل العلامات عند الضغط إذا فشلت).
   - التقارير: تبويب «رأس المال حسب المنتج» (`CapitalProducts`، الثاني) ← GET systempos/reports/capital-products {items[{name, variant, qty, cost, capital, used, ram, image}],
-    total, units, used_total, missing_cost}: جدول المنتج/الكمية/سعر الشراء/المجموع + شريط «المجموع النهائي لرأس المال» (يشمل المخفي والمستعمل)،
+    total, units, used_total, missing_cost}: ملخص علوي (الكلي، المنتجات، المستعمل، القطع) + بطاقة لكل منتج «الكمية × سعر الشراء = المجموع» ونسبته من الكل + شريط «المجموع النهائي لرأس المال» (يشمل المخفي والمستعمل)،
     بحث + فلتر الكل/المنتجات/الأجهزة المستعملة (المجموع حسب الفلتر). باقي التبويبات انزاحت (_ranged = {2,3,4,6}).
   - اختبارات: `test/store_sync_test.dart`.
 

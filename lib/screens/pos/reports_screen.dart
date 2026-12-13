@@ -269,29 +269,193 @@ class _CapitalProductsState extends State<CapitalProducts> with Loader, Automati
   @override
   Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/capital-products');
 
-  static const _num = TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]);
+  static const _tab = [FontFeature.tabularFigures()];
 
-  Widget _row(List<Widget> cells, {Key? key, Color? color, EdgeInsets pad = const EdgeInsets.symmetric(horizontal: 12, vertical: 8)}) => Container(
-    key: key,
-    color: color,
-    padding: pad,
-    child: Row(
-      children: [
-        Expanded(flex: 10, child: cells[0]),
-        Expanded(flex: 3, child: Center(child: cells[1])),
-        Expanded(flex: 5, child: Center(child: cells[2])),
-        Expanded(
-          flex: 5,
-          child: Align(alignment: AlignmentDirectional.centerEnd, child: cells[3]),
+  /// ملخص أعلى الصفحة: رأس المال الكلي + المنتجات / المستعمل / القطع
+  Widget _hero(Map d, num total, num units, int count) {
+    final usedTotal = n(d['used_total']);
+    Widget stat(String label, String value, {Color? dot}) => Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (dot != null) ...[
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Brand.navy, fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+            FittedBox(
+              child: Text(
+                value,
+                style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w800, fontSize: 14, fontFeatures: _tab),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+    return Container(
+      key: const Key('cp_hero'),
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(gradient: Brand.header, borderRadius: BorderRadius.circular(20)),
+      child: Column(
+        children: [
+          const Text(
+            'رأس المال الكلي (بسعر الشراء)',
+            style: TextStyle(color: Brand.navy, fontWeight: FontWeight.w700),
+          ),
+          FittedBox(
+            child: Text(
+              money(d['total']),
+              style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w900, fontSize: 30, fontFeatures: _tab),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              stat('المنتجات', moneyShort(n(d['total']) - usedTotal), dot: Brand.teal),
+              const SizedBox(width: 6),
+              stat('المستعمل', moneyShort(usedTotal), dot: Brand.purple),
+              const SizedBox(width: 6),
+              stat('القطع', '${d['units'] ?? 0}'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// بطاقة منتج: الاسم ثم ثلاث خانات واضحة: الكمية × سعر الشراء = المجموع
+  Widget _card(Map i, num grand, int k) {
+    final cs = Theme.of(context).colorScheme;
+    final used = i['used'] == true;
+    final noCost = i['cost'] == null;
+    final sub = [if ((i['variant'] ?? '').toString().isNotEmpty) i['variant'], if ((i['ram'] ?? '').toString().isNotEmpty) i['ram']].join(' · ');
+    final share = grand > 0 ? n(i['capital']) / grand : 0.0;
+    Widget cell(String label, String value, {bool strong = false, Color? color}) => Expanded(
+      child: Column(
+        children: [
+          Text(label, style: TextStyle(fontSize: 11, color: cs.outline)),
+          const SizedBox(height: 2),
+          FittedBox(
+            child: Text(
+              value,
+              style: TextStyle(fontSize: strong ? 15 : 14, fontWeight: strong ? FontWeight.w900 : FontWeight.w700, color: color, fontFeatures: _tab),
+            ),
+          ),
+        ],
+      ),
+    );
+    Widget op(String s) => Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Text(
+        s,
+        style: TextStyle(color: cs.outline, fontWeight: FontWeight.w700),
+      ),
+    );
+    return Card(
+      key: Key('cp_${i['id']}_$k'),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      elevation: 0,
+      color: cs.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: noCost ? Brand.red.withValues(alpha: .4) : cs.outlineVariant.withValues(alpha: .6)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                NetImage(i['image']?.toString(), size: 44, radius: 10),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        i['name']?.toString() ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                      ),
+                      if (used || sub.isNotEmpty)
+                        Row(
+                          children: [
+                            if (used)
+                              Container(
+                                margin: const EdgeInsetsDirectional.only(end: 6, top: 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                decoration: BoxDecoration(color: Brand.purple.withValues(alpha: .12), borderRadius: BorderRadius.circular(6)),
+                                child: const Text(
+                                  'مستعمل',
+                                  style: TextStyle(fontSize: 10.5, color: Brand.purple, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11.5, color: cs.outline)),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+                if (share > 0)
+                  Text(
+                    '${(share * 100).toStringAsFixed(share < .01 ? 1 : 0)}%\nمن الكل',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: cs.outline),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  cell('الكمية', '${i['qty'] ?? 0}'),
+                  op('×'),
+                  cell('سعر الشراء', noCost ? 'غير محدد' : moneyShort(i['cost']), color: noCost ? Brand.red : null),
+                  op('='),
+                  cell('المجموع', moneyShort(i['capital']), strong: true, color: used ? Brand.purple : Brand.teal),
+                ],
+              ),
+            ),
+            if (share > 0) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: share.toDouble().clamp(.01, 1), minHeight: 4, backgroundColor: cs.outlineVariant.withValues(alpha: .3), color: used ? Brand.purple : Brand.teal),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final cs = Theme.of(context).colorScheme;
     return body((d) {
       final all = ((d['items'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       final nq = NumInput.norm(q).trim().toLowerCase();
@@ -301,71 +465,52 @@ class _CapitalProductsState extends State<CapitalProducts> with Loader, Automati
           .toList();
       final total = items.fold<num>(0, (a, i) => a + n(i['capital']));
       final units = items.fold<num>(0, (a, i) => a + n(i['qty']));
+      final grand = n(d['total']);
       final hasUsed = all.any((i) => i['used'] == true);
-      const head = TextStyle(fontSize: 12, fontWeight: FontWeight.w800);
       return Column(
         children: [
-          SearchField(hint: 'ابحث عن منتج', onChanged: (v) => setState(() => q = v)),
-          if (hasUsed)
-            FilterChips(
-              key: const Key('cp_kind'),
-              value: kind,
-              options: [('all', 'الكل', null), ('new', 'المنتجات', null), ('used', 'الأجهزة المستعملة', null)],
-              onChanged: (v) => setState(() => kind = v),
-            ),
-          if (n(d['missing_cost']) > 0) _warn('${d['missing_cost']} منتج بدون سعر شراء — مجموعه 0 ورأس المال أقل من الحقيقة.'),
-          _row(const [Text('المنتج', style: head), Text('الكمية', style: head), Text('سعر الشراء', style: head), Text('المجموع', style: head)], color: cs.surfaceContainerHighest),
           Expanded(
-            child: items.isEmpty
-                ? const EmptyView(icon: Icons.inventory_2_outlined, text: 'لا توجد بضاعة')
-                : RefreshIndicator(
-                    onRefresh: reload,
-                    child: ListView.separated(
-                      key: const Key('cp_list'),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, k) {
-                        final i = items[k];
-                        final sub = [if ((i['variant'] ?? '').toString().isNotEmpty) i['variant'], if ((i['ram'] ?? '').toString().isNotEmpty) i['ram']].join(' · ');
-                        return _row(key: Key('cp_${i['id']}_$k'), [
-                          Row(
-                            children: [
-                              NetImage(i['image']?.toString(), size: 34, radius: 8),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      i['name']?.toString() ?? '',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                                    ),
-                                    if (i['used'] == true || sub.isNotEmpty)
-                                      Text(
-                                        [if (i['used'] == true) 'مستعمل', if (sub.isNotEmpty) sub].join(' · '),
-                                        style: TextStyle(fontSize: 11, color: i['used'] == true ? Brand.purple : cs.outline),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text('${i['qty'] ?? 0}', style: _num.copyWith(fontWeight: FontWeight.w700)),
-                          i['cost'] == null ? const Text('—', style: TextStyle(color: Brand.red)) : Text(moneyShort(i['cost']), style: _num),
-                          Text(moneyShort(i['capital']), style: _num.copyWith(fontWeight: FontWeight.w800)),
-                        ]);
-                      },
-                    ),
-                  ),
+            child: RefreshIndicator(
+              onRefresh: reload,
+              child: ListView.builder(
+                key: const Key('cp_list'),
+                padding: const EdgeInsets.only(bottom: 12),
+                itemCount: items.length + 1,
+                itemBuilder: (_, k) {
+                  if (k > 0) return _card(items[k - 1], grand, k - 1);
+                  return Column(
+                    children: [
+                      _hero(d, total, units, items.length),
+                      SearchField(hint: 'ابحث عن منتج', onChanged: (v) => setState(() => q = v)),
+                      if (hasUsed)
+                        FilterChips(
+                          key: const Key('cp_kind'),
+                          value: kind,
+                          options: [('all', 'الكل', null), ('new', 'المنتجات', null), ('used', 'الأجهزة المستعملة', null)],
+                          onChanged: (v) => setState(() => kind = v),
+                        ),
+                      if (n(d['missing_cost']) > 0) _warn('${d['missing_cost']} منتج بدون سعر شراء — مجموعه 0 ورأس المال أقل من الحقيقة. أضف سعر الشراء من صفحة المنتجات.'),
+                      if (items.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 40),
+                          child: EmptyView(icon: Icons.inventory_2_outlined, text: 'لا توجد بضاعة'),
+                        ),
+                      const SizedBox(height: 4),
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
-          // المجموع النهائي
+          // المجموع النهائي (حسب الفلتر/البحث)
           Container(
             key: const Key('cp_total'),
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: const BoxDecoration(gradient: Brand.header),
+            decoration: BoxDecoration(
+              color: Brand.navy,
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .15), blurRadius: 10, offset: const Offset(0, -2))],
+            ),
             child: SafeArea(
               top: false,
               child: Row(
@@ -375,19 +520,16 @@ class _CapitalProductsState extends State<CapitalProducts> with Loader, Automati
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          kind == 'used' ? 'رأس مال المستعمل' : (kind == 'new' ? 'رأس مال المنتجات' : 'المجموع النهائي لرأس المال'),
-                          style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w800),
+                          kind == 'used' ? 'مجموع رأس مال المستعمل' : (kind == 'new' ? 'مجموع رأس مال المنتجات' : 'المجموع النهائي لرأس المال'),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
                         ),
-                        Text(
-                          '${items.length} صنف · $units قطعة${kind == 'all' && n(d['used_total']) > 0 ? ' · منها مستعمل ${money(d['used_total'])}' : ''}',
-                          style: const TextStyle(color: Brand.navy, fontSize: 11.5),
-                        ),
+                        Text('${items.length} صنف · $units قطعة', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                       ],
                     ),
                   ),
                   Text(
                     money(total),
-                    style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w900, fontSize: 20),
+                    style: const TextStyle(color: Brand.yellow, fontWeight: FontWeight.w900, fontSize: 21, fontFeatures: _tab),
                   ),
                 ],
               ),
