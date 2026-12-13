@@ -1,0 +1,388 @@
+import 'package:control_app_admin/screens/orders_screen.dart';
+import 'package:control_app_admin/screens/pos/purchases_screen.dart';
+import 'package:control_app_admin/screens/pos/reports_screen.dart';
+import 'package:control_app_admin/screens/pos/sales_screen.dart';
+import 'package:control_app_admin/screens/pos/sell_screen.dart';
+import 'package:control_app_admin/screens/pos/stock_screen.dart';
+import 'package:control_app_admin/screens/products_screen.dart';
+import 'package:control_app_admin/widgets/common.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'helpers.dart';
+import 'pos_test.dart' show base, product, sale, sellBoot;
+
+/// مزامنة التطبيق مع تحديثات المتجر الأخيرة (ديسمبر 2026)
+void main() {
+  Future<void> phone(WidgetTester t) async {
+    t.view.physicalSize = const Size(390, 844) * 3;
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+  }
+
+  Future<void> tap(WidgetTester t, Finder f) async {
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('تقارير الشركة المختصرة: رأس المال، الأرباح بعد التوصيل، حسب المنتج، المستحقات، حركة المخزون', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '$base/reports/capital',
+        (_) => {
+          'inventory': {'cost_value': 900.0, 'units': 30, 'items': 4, 'missing_cost': 1},
+          'equity': {'capital': 900.0, 'net_worth': 5000.0},
+        },
+      )
+      ..on(
+        'GET',
+        '$base/reports/profit',
+        (_) => {
+          'revenue': 500,
+          'cogs': 300,
+          'gross_profit': 200,
+          'delivery': {'count': 2, 'charged': 4, 'cost': 6, 'net': -2},
+          'fees': 5,
+          'expenses': 50,
+          'expenses_by_category': [
+            {'name': 'إيجار', 'amount': 50},
+          ],
+          'net_profit': 143,
+          'orders': 7,
+        },
+      )
+      ..on(
+        'GET',
+        '$base/reports/breakdown',
+        (_) => {
+          'rows': [
+            {'id': 5, 'name': 'سماعة', 'qty': 2, 'revenue': 20, 'profit': 4, 'margin': 20},
+            {'id': 6, 'name': 'شاحن', 'qty': 1, 'revenue': 10, 'profit': 7, 'margin': 70},
+          ],
+        },
+      )
+      ..on(
+        'GET',
+        '$base/customers',
+        (_) => {
+          'customers': [
+            {'id': 9, 'name': 'أحمد', 'phone': '96550001111', 'due': 12.5},
+          ],
+          'due_total': 12.5,
+          'no_customer_due': 3,
+          'page': 1,
+          'pages': 1,
+        },
+      )
+      ..on(
+        'GET',
+        '$base/movements',
+        (_) => {
+          'movements': [
+            {
+              'id': 1,
+              'type': 'pos_sale',
+              'type_label': 'بيع',
+              'product': 'سماعة',
+              'change': -2,
+              'after': 3,
+              'ref': 'S-1',
+              'ref_type': 'sale',
+              'ref_id': 77,
+              'party': 'أحمد',
+              'at': '2026-12-12 10:00:00',
+            },
+            {'id': 2, 'type': 'deleted', 'type_label': 'حذف', 'product': 'قديم', 'change': -1, 'after': 0, 'at': '2026-12-12 09:00:00'},
+          ],
+          'total': 2,
+          'page': 1,
+          'pages': 1,
+        },
+      );
+    await t.pumpWidget(env.wrap(const ReportsScreen()));
+    await t.pumpAndSettle();
+    // رأس المال أول تبويب = البضاعة بسعر التكلفة (وليس صافي قيمة المحل)
+    expect(find.text('900.000 د.ك'), findsOneWidget);
+    expect(find.text('5,000.000 د.ك'), findsNothing);
+    expect(find.text('اليوم'), findsNothing);
+    expect(find.text('الرقابة'), findsNothing);
+    await tap(t, find.text('الأرباح'));
+    // الربح بعد التوصيل = 200 + (−2) = 198
+    expect(find.text('198.000 د.ك'), findsWidgets);
+    expect(find.text('أجرة المندوب والشحن'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('net_profit')), matching: find.text('143.000 د.ك')), findsOneWidget);
+    expect(env.server.calls('GET', '$base/reports/profit').single.url.queryParameters['from'], endsWith('-01'));
+    // من/إلى يعيد التحميل
+    expect(find.byKey(const Key('range_from')), findsOneWidget);
+    await tap(t, find.text('حسب المنتج'));
+    expect(find.text('ربح 11.000 د.ك'), findsOneWidget);
+    expect(env.server.calls('GET', '$base/reports/breakdown').single.url.queryParameters['by'], 'product');
+    await tap(t, find.text('المستحقات'));
+    expect(find.text('15.500 د.ك'), findsOneWidget); // 12.5 + 3 بدون عميل
+    expect(find.text('فواتير بدون اسم عميل'), findsOneWidget);
+    expect(find.byKey(const Key('range_from')), findsNothing);
+    await tap(t, find.text('حركة المخزون'));
+    expect(find.text('2 حركة'), findsOneWidget);
+    expect(find.text('#S-1 · أحمد'), findsOneWidget);
+    expect(find.text('حذف منتج'), findsOneWidget);
+    await t.tap(find.descendant(of: find.byKey(const Key('move_types')), matching: find.text('شراء')));
+    await t.pumpAndSettle();
+    expect(env.server.calls('GET', '$base/movements').last.url.queryParameters['type'], 'purchase,purchase_cancel');
+  });
+
+  testWidgets('المخزون: بدون القيمة بسعر البيع والربح المتوقع وبدون تبويب الانتهاء', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '$base/inventory/value',
+      (_) => {
+        'value': {'cost_value': 100.0, 'retail_value': 150.0, 'expected_profit': 50.0, 'units': 9, 'items': 3},
+      },
+    );
+    await t.pumpWidget(env.wrap(const StockScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('القيمة بالتكلفة'), findsOneWidget);
+    expect(find.text('القيمة بسعر البيع'), findsNothing);
+    expect(find.text('الربح المتوقع'), findsNothing);
+    expect(find.text('الانتهاء'), findsNothing);
+  });
+
+  testWidgets('البيع عند الاستلام مع توصيل مندوب: الرسوم تنضاف للإجمالي والأجرة تُرسل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '$base/sell/boot',
+        (_) => {
+          ...sellBoot(),
+          'settings': {
+            'show_images': false,
+            'credit': true,
+            'delivery': {'fee': 2.0, 'cost': 3.0},
+          },
+        },
+      )
+      ..on(
+        'GET',
+        '$base/sell/products',
+        (_) => {
+          'products': [product(1)],
+          'total': 1,
+          'page': 1,
+          'pages': 1,
+        },
+      )
+      ..on('POST', '$base/sales', (_) => {'message': 'تم', 'sale': sale()});
+    await t.pumpWidget(env.wrap(const SellScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('sp_1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('open_cart')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('pay_btn')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('dlv_box')), findsNothing);
+    await t.tap(find.byKey(const Key('choice_cod')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('dlv_box')), findsOneWidget);
+    // 10 + توصيل 2
+    expect((t.widget(find.byKey(const Key('checkout_total'))) as Text).data, '12.000 د.ك');
+    expect(find.text('المطلوب (منها توصيل 2.000 د.ك)'), findsOneWidget);
+    expect(find.text('−1.000 د.ك'), findsOneWidget); // صافي التوصيل 2 − 3
+    await tap(t, find.byKey(const Key('checkout_ok')));
+    final b = env.server.bodyOf(env.server.calls('POST', '$base/sales').single);
+    expect(b['cod'], true);
+    expect(b['delivery'], {'enabled': true, 'fee': 2.0, 'cost': 3.0});
+    expect((b['payments'] as List).first['amount'], 12.0);
+  });
+
+  testWidgets('صفحة الفاتورة: رسوم التوصيل وأجرة المندوب والربح بعد التوصيل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '$base/sales/77',
+      (_) => {
+        'sale': {...sale(), 'total': 22.0, 'delivery_fee': 2.0, 'delivery_cost': 3.0, 'profit': 5.0},
+      },
+    );
+    await t.pumpWidget(env.wrap(const SaleDetailScreen(id: 77)));
+    await t.pumpAndSettle();
+    await t.dragUntilVisible(find.byKey(const Key('sale_delivery_fee')), find.byType(ListView).first, const Offset(0, -300));
+    await t.dragUntilVisible(find.byKey(const Key('sale_delivery_cost')), find.byType(ListView).first, const Offset(0, -300));
+    expect(find.text('الربح بعد التوصيل'), findsOneWidget);
+  });
+
+  testWidgets('بعد التحصيل: رسالة الشكر يرسلها المتجر (sales/{id}/thanks)', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '$base/sales/77', (_) => {'sale': sale(due: 8)})
+      ..on('POST', '$base/sales/77/pay', (_) => {'message': 'تم', 'sale': sale()})
+      ..on('POST', '$base/sales/77/thanks', (_) => {'message': 'تم إرسال الرسالة.', 'sent': true});
+    await t.pumpWidget(env.wrap(const SaleDetailScreen(id: 77)));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('collect_btn')));
+    await tap(t, find.byKey(const Key('collect_ok')));
+    expect(find.byKey(const Key('thanks_sheet')), findsOneWidget);
+    await t.tap(find.byKey(const Key('paper_a4')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('thanks_phone')), '50001111');
+    await tap(t, find.byKey(const Key('thanks_send')));
+    final b = env.server.bodyOf(env.server.calls('POST', '$base/sales/77/thanks').single);
+    expect(b['amount'], 8.0);
+    expect(b['pdf'], true);
+    expect(b['paper'], 'a4');
+    expect(b['phone'], '96550001111');
+  });
+
+  testWidgets('فواتير المحل: حذف نهائي جماعي للمالك', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '$base/sales',
+        (_) => {
+          'sales': [
+            {'id': 1, 'number': 'S-1', 'status': 'completed', 'total': 5, 'paid': 5, 'refunded': 0, 'count': 1, 'created_at': '2026-12-12 10:00:00'},
+            {'id': 2, 'number': 'S-2', 'status': 'completed', 'total': 7, 'paid': 7, 'refunded': 0, 'count': 1, 'created_at': '2026-12-12 10:00:00'},
+          ],
+          'page': 1,
+          'pages': 1,
+          'summary': {},
+        },
+      )
+      ..on('POST', '$base/sales/bulk-delete', (_) => {'deleted': 2, 'failed': 0, 'message': 'تم حذف 2 فاتورة.'});
+    await t.pumpWidget(env.wrap(const SalesScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('select_all')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('bulk_delete')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('حذف نهائي'));
+    await t.pumpAndSettle();
+    expect(env.server.bodyOf(env.server.calls('POST', '$base/sales/bulk-delete').single)['ids'], unorderedEquals([1, 2]));
+  });
+
+  testWidgets('الموردين: المطلوب منك أو من المورد بوضوح', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '$base/suppliers',
+      (_) => {
+        'suppliers': [
+          {'id': 1, 'name': 'مورد أ', 'purchases': 100, 'paid': 60, 'balance': 40},
+          {'id': 2, 'name': 'مورد ب', 'purchases': 50, 'paid': 55, 'balance': -5},
+          {'id': 3, 'name': 'مورد ج', 'purchases': 20, 'paid': 20, 'balance': 0},
+        ],
+        'total_due': 40,
+      },
+    );
+    await t.pumpWidget(env.wrap(const SuppliersScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('قيمة المشتريات كاملة'), findsOneWidget);
+    expect(find.text('170.000 د.ك'), findsOneWidget);
+    expect(find.text('مطلوب منك للمورد'), findsOneWidget);
+    expect(find.text('مطلوب من المورد لك'), findsOneWidget);
+    expect(find.text('خالص'), findsOneWidget);
+  });
+
+  testWidgets('فاتورة شراء: حذف نهائي للمالك (purge)', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '$base/purchases/4',
+        (_) => {
+          'purchase': {'id': 4, 'number': 'P-4', 'status': 'received', 'items': [], 'total': 10, 'paid': 0, 'remaining': 10},
+        },
+      )
+      ..on('POST', '$base/purchases/4/purge', (_) => {'message': 'تم الحذف'});
+    await t.pumpWidget(env.wrap(const PurchaseScreen(id: 4)));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('pu_menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('حذف نهائي'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('حذف نهائي').last);
+    await t.pumpAndSettle();
+    expect(env.server.calls('POST', '$base/purchases/4/purge'), hasLength(1));
+  });
+
+  testWidgets('المنتجات: فلتر «فيها تكلفة» مع الملخص والتكلفة تحت السعر', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '/api/mobile/admin/products',
+      (req) => {
+        'products': [
+          {'id': 1, 'name': 'سماعة', 'price': 10, 'cost': 6, 'stock': 3, 'low_stock': 1, 'is_visible': true},
+        ],
+        'page': 1,
+        'pages': 1,
+        'total': 1,
+        'sees_cost': true,
+        'cost_summary': req.url.queryParameters['filter'] == 'has_cost' ? {'units': 3, 'cost_value': 18, 'retail_value': 30} : null,
+      },
+    );
+    await t.pumpWidget(env.wrap(const ProductsScreen()));
+    await t.pumpAndSettle();
+    expect(find.textContaining('التكلفة 6.000'), findsOneWidget);
+    expect(t.widget<FilterChips>(find.byKey(const Key('product_filter'))).options.any((o) => o.$1 == 'has_cost' && o.$2 == 'فيها تكلفة'), isTrue);
+    t.widget<FilterChips>(find.byKey(const Key('product_filter'))).onChanged('has_cost');
+    await t.pumpAndSettle();
+    expect(env.server.requests.last.url.queryParameters['filter'], 'has_cost');
+    expect(find.byKey(const Key('cost_summary')), findsOneWidget);
+  });
+
+  testWidgets('طلب المتجر: بطاقة أجرة التوصيل وتعديلها', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '/api/mobile/admin/orders/5',
+        (_) => {
+          'order': {
+            'id': 5,
+            'number': '123456',
+            'status': 'new',
+            'total': 12,
+            'items': [],
+            'address': {},
+            'history': [],
+            'delivery_cost': {'value': 3.0, 'fee': 2.0, 'net': -1.0, 'default': 3.0},
+          },
+        },
+      )
+      ..on(
+        'PUT',
+        '/api/mobile/admin/orders/5/delivery-cost',
+        (_) => {
+          'message': 'تم حفظ أجرة التوصيل.',
+          'delivery_cost': {'value': 1.5, 'fee': 2.0, 'net': 0.5},
+        },
+      );
+    await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 5)));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('delivery_cost_card')));
+    expect(find.text('صافي التوصيل'), findsOneWidget);
+    await tap(t, find.byKey(const Key('dcost_edit')));
+    await t.enterText(find.byType(TextField).last, '1.5');
+    await t.tap(find.text('حفظ').last);
+    await t.pumpAndSettle();
+    expect(env.server.bodyOf(env.server.calls('PUT', '/api/mobile/admin/orders/5/delivery-cost').single)['delivery_cost'], 1.5);
+    expect(find.textContaining('0.500'), findsOneWidget);
+  });
+}

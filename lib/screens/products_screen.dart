@@ -7,8 +7,10 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
+import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
+import 'pos/reports_screen.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key, this.initialStock = ''});
@@ -29,7 +31,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
   void initState() {
     super.initState();
     ctl = PagedController(
-      (page) => apiOf(context).get('admin/products', {'page': page, 'q': q, if (filter == 'low' || filter == 'out') 'stock': filter, if (filter == 'visible' || filter == 'hidden') 'status': filter}),
+      (page) => apiOf(context).get('admin/products', {
+        'page': page,
+        'q': q,
+        if (filter == 'low' || filter == 'out') 'stock': filter,
+        if (filter == 'visible' || filter == 'hidden') 'status': filter,
+        if (filter == 'has_cost' || filter == 'no_cost') 'filter': filter,
+      }),
       key: 'products',
     );
   }
@@ -47,6 +55,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
+    final seesCost = ctl.meta['sees_cost'] == true || s.role == 'owner' || s.role == 'manager';
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('products'))),
       floatingActionButton: s.can('products_edit')
@@ -69,6 +78,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             },
           ),
           FilterChips(
+            key: const Key('product_filter'),
             value: filter,
             options: [
               ('', context.tr('all'), null),
@@ -76,6 +86,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ('out', context.tr('out_of_stock'), null),
               ('visible', context.tr('visible'), null),
               ('hidden', context.tr('hidden'), null),
+              if (seesCost) ('has_cost', context.l.isAr ? 'فيها تكلفة' : 'Has cost', null),
+              if (seesCost) ('no_cost', context.l.isAr ? 'بدون تكلفة' : 'No cost', null),
             ],
             onChanged: (v) {
               setState(() => filter = v);
@@ -84,15 +96,32 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
           ListenableBuilder(
             listenable: ctl,
-            builder: (context, _) => ctl.meta['total'] == null
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text('${ctl.meta['total']} ${context.tr('products')}', style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12.5)),
-                    ),
-                  ),
+            builder: (context, _) {
+              if (ctl.meta['total'] == null) return const SizedBox.shrink();
+              final cs = ctl.meta['cost_summary'];
+              final ar = context.l.isAr;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${ctl.meta['total']} ${context.tr('products')}', style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12.5)),
+                    // ملخص «فيها تكلفة»: القطع وقيمتها بالتكلفة وبسعر البيع
+                    if (cs is Map)
+                      Container(
+                        key: const Key('cost_summary'),
+                        margin: const EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(color: Brand.teal.withValues(alpha: .08), borderRadius: BorderRadius.circular(12)),
+                        child: Text(
+                          '${cs['units']} ${ar ? 'قطعة' : 'units'} · ${ar ? 'بالتكلفة' : 'at cost'} ${Fmt.money(cs['cost_value'] as num?, ar: ar)} · ${ar ? 'بسعر البيع' : 'at price'} ${Fmt.money(cs['retail_value'] as num?, ar: ar)}',
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
           Expanded(
             child: PagedList(
@@ -162,6 +191,12 @@ class _ProductTile extends StatelessWidget {
                         ],
                       ],
                     ),
+                    // التكلفة تحت السعر (لمن يرى التكلفة)
+                    if (p['cost'] != null)
+                      Text(
+                        '${ar ? 'التكلفة' : 'Cost'} ${Fmt.money(p['cost'] as num?, ar: ar)}',
+                        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                      ),
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 6,
@@ -418,6 +453,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
       appBar: AppBar(
         title: Text(context.tr('product_details')),
         actions: [
+          // مبيعات المنتج (المحل + الأونلاين) والربح — للمالك والمدير
+          if (data != null && (s.role == 'owner' || s.role == 'manager'))
+            IconButton(
+              key: const Key('product_sales'),
+              tooltip: ar ? 'مبيعات المنتج' : 'Product sales',
+              icon: const Icon(Icons.insights_rounded),
+              onPressed: () => push(context, ProductSalesScreen(productId: widget.productId)),
+            ),
           if (data != null && s.can('products_edit'))
             IconButton(
               icon: const Icon(Icons.edit_outlined),

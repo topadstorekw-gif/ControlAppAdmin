@@ -350,6 +350,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
     if (r != null) _apply(r);
   }
 
+  /// أجرة المندوب/شركة الشحن لهذا الطلب فقط (null = غير محسوبة)
+  Future<void> _saveDeliveryCost(num? v) async {
+    try {
+      final r = await apiOf(context).put('admin/orders/${widget.orderId}/delivery-cost', {'delivery_cost': v});
+      if (!mounted) return;
+      setState(() => data!['delivery_cost'] = {...Map<String, dynamic>.from((data!['delivery_cost'] ?? {}) as Map), ...Map<String, dynamic>.from((r['delivery_cost'] ?? {}) as Map)});
+      toast(r['message']?.toString() ?? 'تم الحفظ');
+    } on ApiException catch (e) {
+      toast(e.message, error: true);
+    }
+  }
+
   Future<void> _editShipment() async {
     final r = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -569,6 +581,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
             ),
             if (o['shipment'] is Map || const ['processing', 'shipped', 'completed'].contains(o['status']) || o['carriers'] is List)
               ShipmentCard(order: o, onEdit: _editShipment, canEdit: s.can('orders_status')),
+            if (o['delivery_cost'] is Map) _DeliveryCostCard(dc: Map<String, dynamic>.from(o['delivery_cost'] as Map), onSave: _saveDeliveryCost),
             if (o['origin'] is Map) OriginCard(origin: Map<String, dynamic>.from(o['origin'] as Map)),
             SectionCard(
               title: context.tr('customer'),
@@ -839,4 +852,64 @@ class _StatusSheetState extends State<StatusSheet> {
       ),
     ),
   );
+}
+
+/// أجرة التوصيل عليك (المالك والمدير): الرسوم من العميل − أجرة المندوب/الشحن = الصافي
+class _DeliveryCostCard extends StatelessWidget {
+  const _DeliveryCostCard({required this.dc, required this.onSave});
+
+  final Map<String, dynamic> dc;
+  final Future<void> Function(num?) onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = context.l.isAr;
+    final v = dc['value'] as num?;
+    final net = dc['net'] as num?;
+    final def = dc['default'] as num?;
+    return SectionCard(
+      key: const Key('delivery_cost_card'),
+      title: 'أجرة التوصيل عليك',
+      icon: Icons.delivery_dining_rounded,
+      trailing: TextButton(
+        key: const Key('dcost_edit'),
+        onPressed: () async {
+          final t = await promptText(
+            context,
+            'أجرة المندوب / الشحن لهذا الطلب',
+            initial: v == null ? '' : '$v',
+            hint: 'فارغ = غير محسوبة',
+            keyboard: const TextInputType.numberWithOptions(decimal: true),
+          );
+          if (t == null) return;
+          final x = num.tryParse(t.trim().replaceAll(',', '.'));
+          if (t.trim().isNotEmpty && x == null) return;
+          await onSave(t.trim().isEmpty ? null : x);
+        },
+        child: const Text('تعديل'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          KV('رسوم التوصيل من العميل', Fmt.money(dc['fee'] as num?, ar: ar)),
+          if (v == null)
+            const KV('الأجرة', 'غير محسوبة (لا تدخل الأرباح)')
+          else ...[
+            KV('أجرة المندوب/الشحن', '- ${Fmt.money(v, ar: ar)}', valueColor: Brand.red),
+            KV('صافي التوصيل', Fmt.money(net, ar: ar), bold: true, valueColor: (net ?? 0) < 0 ? Brand.red : Brand.green),
+          ],
+          if (def != null && def != v)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const Key('dcost_default'),
+                onPressed: () => onSave(def),
+                child: Text('استخدم الأجرة من الإعدادات (${Fmt.money(def, ar: ar)})'),
+              ),
+            ),
+          const Text('لا تظهر للعميل — تنخصم من الأرباح.', style: TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+  }
 }

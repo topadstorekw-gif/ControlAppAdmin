@@ -55,6 +55,16 @@ class _SalesScreenState extends State<SalesScreen> {
     super.dispose();
   }
 
+  Future<void> _bulkDelete() async {
+    final ids = selected.toList();
+    if (!await confirm(context, 'حذف ${ids.length} فاتورة نهائياً؟\nيرجع المخزون ولا يمكن التراجع.', ok: 'حذف نهائي', danger: true) || !mounted) return;
+    final r = await Pos.run(context, Pos.post(context, 'sales/bulk-delete', {'ids': ids}));
+    if (r == null || !mounted) return;
+    toast(r['message']?.toString() ?? 'تم الحذف');
+    setState(selected.clear);
+    ctl.refresh();
+  }
+
   void _set(String f) {
     setState(() {
       filter = f;
@@ -109,6 +119,14 @@ class _SalesScreenState extends State<SalesScreen> {
                         Text(
                           'الربح ${money(selProfit)}',
                           style: const TextStyle(color: Brand.gold, fontWeight: FontWeight.w800),
+                        ),
+                      // حذف نهائي جماعي (المالك)
+                      if (context.watch<Session>().role == 'owner')
+                        IconButton(
+                          key: const Key('bulk_delete'),
+                          tooltip: 'حذف نهائي',
+                          onPressed: _bulkDelete,
+                          icon: const Icon(Icons.delete_forever_rounded, color: Colors.white),
                         ),
                     ],
                   ),
@@ -495,6 +513,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
                   KV('المجموع', money(s['subtotal'])),
                   if (n(s['discount']) > 0) KV('الخصم', '- ${money(s['discount'])}', valueColor: Brand.green),
                   if ((s['discount_reason'] ?? '').toString().isNotEmpty) KV('سبب الخصم', s['discount_reason'].toString()),
+                  if (n(s['delivery_fee']) > 0) ...[KV('المنتجات', money(n(s['total']) - n(s['delivery_fee']))), KV('🛵 التوصيل', money(s['delivery_fee']), key: const Key('sale_delivery_fee'))],
                   if (n(s['rounding']) != 0) KV('التقريب', money(s['rounding'])),
                   Container(
                     margin: const EdgeInsets.symmetric(vertical: 8),
@@ -522,11 +541,20 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
               SectionCard(
                 title: 'الربح',
                 icon: Icons.trending_up_rounded,
-                child: Row(
+                child: Column(
                   children: [
-                    Expanded(child: StatBox('التكلفة', money(s['cost']), color: Brand.slate)),
-                    const SizedBox(width: 8),
-                    Expanded(child: StatBox('الربح', money(s['profit']), color: Brand.green)),
+                    Row(
+                      children: [
+                        Expanded(child: StatBox('التكلفة', money(s['cost']), color: Brand.slate)),
+                        const SizedBox(width: 8),
+                        Expanded(child: StatBox(s['delivery_cost'] != null ? 'الربح بعد التوصيل' : 'الربح', money(s['profit']), color: n(s['profit']) < 0 ? Brand.red : Brand.green)),
+                      ],
+                    ),
+                    if (s['delivery_cost'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: KV('🛵 أجرة المندوب (عليك)', '- ${money(s['delivery_cost'])}', valueColor: Brand.red, key: const Key('sale_delivery_cost')),
+                      ),
                   ],
                 ),
               ),
@@ -590,7 +618,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> with Loader {
     final s = r['sale'] is Map ? mapOf(r['sale']) : sale;
     if (r['sale'] is Map && n(s['due']) <= 0.0005) {
       final c = mapOf(s['customer']);
-      await paidThanksSheet(context, phone: c['phone']?.toString(), name: c['name']?.toString(), amount: paidNow, number: s['number']?.toString(), receiptUrl: s['receipt_url']?.toString());
+      await paidThanksSheet(context, path: 'sales/${widget.id}/thanks', phone: c['phone']?.toString(), name: c['name']?.toString(), amount: paidNow, number: s['number']?.toString());
     }
   }
 

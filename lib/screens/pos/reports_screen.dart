@@ -1,548 +1,199 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../orders_screen.dart';
+import 'expenses_screen.dart';
 import 'pos_core.dart';
+import 'pos_customers_screen.dart';
 import 'sales_screen.dart';
+import 'stock_screen.dart';
 
-/// تقارير الشركة: اليوم، الأرباح، المنتجات/الأقسام/العلامات/المصدر، الفواتير، رأس المال، الرقابة
-class ReportsScreen extends StatelessWidget {
+/// فترة من/إلى (الافتراضي: من أول الشهر لليوم)
+typedef Range = ({String from, String to});
+
+Range monthRange() {
+  final t = today();
+  return (from: '${t.substring(0, 8)}01', to: t);
+}
+
+/// الربح بعد التوصيل = ربح المنتجات + (رسوم التوصيل − أجرة المندوب) — نفس رقم لوحة الويب
+num profitAfterDelivery(Map d) => n(d['gross_profit']) + n(mapOf(d['delivery'])['net']);
+
+Color _sign(num v) => v < 0 ? Brand.red : Brand.green;
+
+/// تقارير الشركة (مختصرة مثل لوحة الويب): رأس المال، الأرباح، حسب المنتج، حسب الفاتورة، المستحقات، حركة المخزون
+class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key, this.initial = 0});
 
   final int initial;
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 6,
-    initialIndex: initial,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('تقارير الشركة'),
-        bottom: const TabBar(
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: [
-            Tab(text: 'اليوم'),
-            Tab(text: 'الأرباح'),
-            Tab(text: 'المنتجات'),
-            Tab(text: 'الفواتير'),
-            Tab(text: 'رأس المال'),
-            Tab(text: 'الرقابة'),
-          ],
-        ),
-      ),
-      body: const TabBarView(children: [_Today(), _Profit(), _Breakdown(), _Invoices(), _Capital(), _Control()]),
-    ),
-  );
+  State<ReportsScreen> createState() => _ReportsScreenState();
 }
 
-/// فترة التقرير
-class Period {
-  const Period(this.from, this.to, this.label);
-
-  final String from, to, label;
-
-  static String _d(DateTime d) => d.toIso8601String().substring(0, 10);
-
-  static List<Period> presets() {
-    final now = DateTime.now();
-    final t = DateTime(now.year, now.month, now.day);
-    final m = DateTime(now.year, now.month);
-    final pm = DateTime(now.year, now.month - 1);
-    return [
-      Period(_d(t), _d(t), 'اليوم'),
-      Period(_d(t.subtract(const Duration(days: 1))), _d(t.subtract(const Duration(days: 1))), 'أمس'),
-      Period(_d(t.subtract(const Duration(days: 6))), _d(t), '7 أيام'),
-      Period(_d(m), _d(t), 'هذا الشهر'),
-      Period(_d(pm), _d(m.subtract(const Duration(days: 1))), 'الشهر الماضي'),
-      Period(_d(DateTime(now.year)), _d(t), 'هذه السنة'),
-    ];
-  }
-}
-
-class PeriodBar extends StatelessWidget {
-  const PeriodBar({super.key, required this.value, required this.onChanged});
-
-  final Period value;
-  final ValueChanged<Period> onChanged;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 48,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      children: [
-        for (final p in Period.presets())
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 3),
-            child: ChoiceChip(label: Text(p.label), selected: p.label == value.label, showCheckmark: false, onSelected: (_) => onChanged(p)),
-          ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3),
-          child: ActionChip(
-            avatar: const Icon(Icons.date_range_rounded, size: 18),
-            label: Text(value.label == 'مخصص' ? '${value.from} ← ${value.to}' : 'مخصص'),
-            onPressed: () async {
-              final r = await showDateRangePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
-              if (r != null) onChanged(Period(Period._d(r.start), Period._d(r.end), 'مخصص'));
-            },
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-abstract class _Ranged extends StatefulWidget {
-  const _Ranged();
-}
-
-mixin _RangedState<T extends _Ranged> on State<T>, Loader<T> {
-  Period period = Period.presets()[3];
-
-  void setPeriod(Period p) {
-    setState(() {
-      period = p;
-      data = null;
-    });
-    reload();
-  }
-
-  Widget ranged(Widget Function(Map<String, dynamic>) b) => Column(
-    children: [
-      PeriodBar(value: period, onChanged: setPeriod),
-      Expanded(child: body(b)),
-    ],
-  );
-}
-
-class _Today extends StatefulWidget {
-  const _Today();
-
-  @override
-  State<_Today> createState() => _TodayState();
-}
-
-class _TodayState extends State<_Today> with Loader, AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/today');
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return body((d) {
-      final t = mapOf(d['today']);
-      final y = mapOf(d['yesterday']);
-      final hours = (d['hours'] is List ? d['hours'] as List : const []).map((e) => n(e).toDouble()).toList();
-      final top = listOf(d['top']);
-      final recent = listOf(d['recent']);
-      final methods = listOf(d['methods']);
-      final dueExp = listOf(d['expenses_due']);
-      String vs(dynamic a, dynamic b) {
-        final x = n(a), z = n(b);
-        if (z == 0) return '';
-        final p = (x - z) / z.abs() * 100;
-        return ' (${p >= 0 ? '+' : ''}${p.toStringAsFixed(0)}% عن أمس)';
-      }
-
-      return ListView(
-        padding: const EdgeInsets.only(top: 12, bottom: 40),
-        children: [
-          StatGrid([
-            StatBox('المبيعات${vs(t['revenue'], y['revenue'])}', money(t['revenue']), icon: Icons.payments_rounded, color: Brand.teal),
-            StatBox('صافي الربح${vs(t['net_profit'], y['net_profit'])}', money(t['net_profit']), icon: Icons.trending_up_rounded, color: Brand.green),
-            StatBox('الطلبات والفواتير', '${t['orders'] ?? 0}', icon: Icons.receipt_rounded, color: Brand.blue),
-            StatBox('متوسط الفاتورة', money(t['average']), icon: Icons.calculate_rounded, color: Brand.amber),
-            StatBox('المحل', money(mapOf(t['pos'])['revenue']), icon: Icons.storefront_rounded, color: Brand.navy2),
-            StatBox('أونلاين', money(mapOf(t['online'])['revenue']), icon: Icons.language_rounded, color: Brand.link),
-            StatBox('الآجل على العملاء', money(d['receivables']), icon: Icons.schedule_rounded, color: Brand.red),
-            StatBox('مخزون منخفض', '${d['low_stock'] ?? 0}', icon: Icons.inventory_rounded, color: Brand.orange),
-          ]),
-          if (hours.any((h) => h > 0))
-            SectionCard(
-              title: 'المبيعات حسب الساعة',
-              icon: Icons.bar_chart_rounded,
-              child: SizedBox(
-                height: 160,
-                child: BarChart(
-                  BarChartData(
-                    gridData: const FlGridData(show: false),
-                    borderData: FlBorderData(show: false),
-                    titlesData: FlTitlesData(
-                      leftTitles: const AxisTitles(),
-                      rightTitles: const AxisTitles(),
-                      topTitles: const AxisTitles(),
-                      bottomTitles: AxisTitles(
-                        sideTitles: SideTitles(
-                          showTitles: true,
-                          reservedSize: 18,
-                          getTitlesWidget: (v, _) => v.toInt() % 3 == 0 ? Text('${v.toInt()}', style: const TextStyle(fontSize: 10)) : const SizedBox.shrink(),
-                        ),
-                      ),
-                    ),
-                    barGroups: [
-                      for (var i = 0; i < hours.length; i++)
-                        BarChartGroupData(
-                          x: i,
-                          barRods: [BarChartRodData(toY: hours[i], color: Brand.teal, width: 7, borderRadius: BorderRadius.circular(3))],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          if (methods.isNotEmpty)
-            SectionCard(
-              title: 'طرق الدفع اليوم (المحل)',
-              icon: Icons.account_balance_wallet_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [
-                  for (final m in methods)
-                    Line(
-                      m['label']?.toString() ?? Pos.method(m['method']),
-                      leading: Icon(Pos.methodIcon((m['method'] ?? '').toString()), color: Brand.teal),
-                      sub: m['count'] != null ? '${m['count']} عملية' : null,
-                      amount: money(m['amount']),
-                    ),
-                ],
-              ),
-            ),
-          if (top.isNotEmpty)
-            SectionCard(
-              title: 'الأكثر مبيعاً اليوم',
-              icon: Icons.local_fire_department_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [for (final p in top) Line(p['name'].toString(), sub: '× ${p['qty']} · ربح ${moneyShort(p['profit'])}', amount: money(p['revenue']))],
-              ),
-            ),
-          if (recent.isNotEmpty)
-            SectionCard(
-              title: 'آخر العمليات',
-              icon: Icons.history_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [
-                  for (final r in recent)
-                    Line(
-                      '${r['src'] == 'pos' ? '🏪' : '🌐'} ${r['number']}',
-                      sub: '${r['customer'] ?? ''} · ${Fmt.ago(r['at'])}',
-                      amount: money(r['total']),
-                      onTap: r['src'] == 'pos' ? () => push(context, SaleDetailScreen(id: n(r['id']).toInt())) : null,
-                    ),
-                ],
-              ),
-            ),
-          if (dueExp.isNotEmpty)
-            SectionCard(
-              title: 'مصروفات مستحقة قريباً',
-              icon: Icons.event_note_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [for (final e in dueExp) Line(e['title'].toString(), sub: e['due_date']?.toString(), amount: money(e['amount']), amountColor: Brand.red)],
-              ),
-            ),
-        ],
-      );
-    });
-  }
-}
-
-class _Profit extends _Ranged {
-  const _Profit();
-
-  @override
-  State<_Profit> createState() => _ProfitState();
-}
-
-class _ProfitState extends State<_Profit> with Loader, _RangedState, AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/profit', {'from': period.from, 'to': period.to});
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return ranged((d) {
-      final pos = mapOf(d['pos']);
-      final on = mapOf(d['online']);
-      final cats = listOf(d['expenses_by_category']);
-      final days = listOf(d['days']);
-      return ListView(
-        padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          StatGrid([
-            StatBox('الإيرادات', money(d['revenue']), icon: Icons.payments_rounded, color: Brand.teal),
-            StatBox('تكلفة البضاعة', money(d['cogs']), icon: Icons.inventory_2_rounded, color: Brand.amber),
-            StatBox('الربح الإجمالي', money(d['gross_profit']), icon: Icons.trending_up_rounded, color: Brand.green),
-            StatBox('الهامش', d['margin'] == null ? '—' : '${d['margin']}%', icon: Icons.percent_rounded, color: Brand.blue),
-            StatBox('العمولات', money(d['fees']), icon: Icons.credit_card_rounded, color: Brand.orange),
-            StatBox('المصروفات', money(d['expenses']), icon: Icons.money_off_rounded, color: Brand.red),
-          ]),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(gradient: Brand.header, borderRadius: BorderRadius.circular(18)),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'صافي الربح',
-                      style: TextStyle(color: Brand.navy, fontWeight: FontWeight.w800, fontSize: 16),
-                    ),
-                  ),
-                  Text(
-                    money(d['net_profit']),
-                    key: const Key('net_profit'),
-                    style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w900, fontSize: 22),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (n(d['missing_cost']) > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: Text('⚠️ ${d['missing_cost']} منتج مباع بدون تكلفة — الربح قد يكون أعلى من الحقيقي.', style: const TextStyle(color: Brand.amber)),
-            ),
-          SectionCard(
-            title: 'المحل مقابل أونلاين',
-            icon: Icons.compare_arrows_rounded,
-            child: Column(
-              children: [
-                KV('فواتير المحل', '${pos['count'] ?? 0} · ${money(pos['revenue'])}'),
-                KV('ربح المحل', money(pos['profit']), valueColor: Brand.green),
-                const Divider(),
-                KV('طلبات أونلاين', '${on['count'] ?? 0} · ${money(on['revenue'])}'),
-                KV('ربح أونلاين', money(on['profit']), valueColor: Brand.green),
-              ],
-            ),
-          ),
-          if (days.length > 1)
-            SectionCard(
-              title: 'المبيعات والربح يومياً',
-              icon: Icons.show_chart_rounded,
-              child: SizedBox(
-                height: 180,
-                child: LineChart(
-                  LineChartData(
-                    gridData: const FlGridData(show: false),
-                    borderData: FlBorderData(show: false),
-                    titlesData: const FlTitlesData(show: false),
-                    lineBarsData: [
-                      LineChartBarData(
-                        spots: [for (var i = 0; i < days.length; i++) FlSpot(i.toDouble(), n(days[i]['revenue']).toDouble())],
-                        color: Brand.teal,
-                        isCurved: true,
-                        dotData: const FlDotData(show: false),
-                      ),
-                      LineChartBarData(
-                        spots: [for (var i = 0; i < days.length; i++) FlSpot(i.toDouble(), n(days[i]['profit'] ?? days[i]['gross_profit']).toDouble())],
-                        color: Brand.green,
-                        isCurved: true,
-                        dotData: const FlDotData(show: false),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          if (cats.isNotEmpty)
-            SectionCard(
-              title: 'المصروفات حسب التصنيف',
-              icon: Icons.pie_chart_outline_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(children: [for (final c in cats) Line(c['name'].toString(), amount: money(c['amount']))]),
-            ),
-        ],
-      );
-    });
-  }
-}
-
-Color marginColor(dynamic c) => switch (c) {
-  'red' => Brand.red,
-  'yellow' => Brand.amber,
-  'green' => Brand.green,
-  _ => Colors.grey,
-};
-
-class _Breakdown extends _Ranged {
-  const _Breakdown();
-
-  @override
-  State<_Breakdown> createState() => _BreakdownState();
-}
-
-class _BreakdownState extends State<_Breakdown> with Loader, _RangedState, AutomaticKeepAliveClientMixin {
-  String by = 'product';
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/breakdown', {'from': period.from, 'to': period.to, 'by': by});
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return Column(
-      children: [
-        FilterChips(
-          options: const [('product', 'المنتجات', null), ('category', 'الأقسام', null), ('brand', 'العلامات', null), ('source', 'المصدر', null)],
-          value: by,
-          onChanged: (v) {
-            setState(() {
-              by = v;
-              data = null;
-            });
-            reload();
-          },
-        ),
-        Expanded(
-          child: ranged((d) {
-            final rows = listOf(d['rows']);
-            if (rows.isEmpty) {
-              return ListView(
-                children: const [
-                  SizedBox(height: 60),
-                  EmptyView(icon: Icons.bar_chart_rounded, text: 'لا توجد مبيعات في هذه الفترة'),
-                ],
-              );
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.only(bottom: 40),
-              itemCount: rows.length,
-              itemBuilder: (context, i) {
-                final r = rows[i];
-                final mc = marginColor(r['color']);
-                return Card(
-                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(r['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                            ),
-                            Text(money(r['revenue']), style: const TextStyle(fontWeight: FontWeight.w800)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Text('× ${r['qty']} · ربح ${moneyShort(r['profit'])} · ${r['share']}% من المبيعات', style: const TextStyle(fontSize: 12.5)),
-                            const Spacer(),
-                            if (r['margin'] != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(color: mc.withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
-                                child: Text(
-                                  '${r['margin']}%',
-                                  style: TextStyle(color: mc, fontWeight: FontWeight.w800, fontSize: 12),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        LinearProgressIndicator(value: (n(r['share']) / 100).clamp(0, 1).toDouble(), minHeight: 5, color: Brand.teal, borderRadius: BorderRadius.circular(4)),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          }),
-        ),
-      ],
-    );
-  }
-}
-
-class _Invoices extends StatefulWidget {
-  const _Invoices();
-
-  @override
-  State<_Invoices> createState() => _InvoicesState();
-}
-
-class _InvoicesState extends State<_Invoices> with AutomaticKeepAliveClientMixin {
-  Period period = Period.presets()[3];
-  String source = 'all';
-  late final ctl = PagedController((page) => Pos.get(context, 'reports/invoices', {'from': period.from, 'to': period.to, 'source': source, 'page': page}), key: 'invoices');
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    ctl.refresh();
-  }
+class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProviderStateMixin {
+  static const _tabs = ['رأس المال', 'الأرباح', 'حسب المنتج', 'حسب الفاتورة', 'المستحقات', 'حركة المخزون'];
+  static const _ranged = {1, 2, 3, 5};
+  late final tabs = TabController(length: _tabs.length, vsync: this, initialIndex: widget.initial)..addListener(() => setState(() {}));
+  Range range = monthRange();
 
   @override
   void dispose() {
-    ctl.dispose();
+    tabs.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return Column(
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('تقارير الشركة'),
+      bottom: TabBar(
+        controller: tabs,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        tabs: [for (final t in _tabs) Tab(text: t)],
+      ),
+    ),
+    body: Column(
       children: [
-        PeriodBar(
-          value: period,
-          onChanged: (p) {
-            setState(() => period = p);
-            ctl.refresh();
-          },
-        ),
-        FilterChips(
-          options: const [('all', 'الكل', null), ('pos', 'المحل', null), ('online', 'أونلاين', null)],
-          value: source,
-          onChanged: (v) {
-            setState(() => source = v);
-            ctl.refresh();
-          },
-        ),
+        if (_ranged.contains(tabs.index)) DateRangeBar(value: range, onChanged: (r) => setState(() => range = r)),
         Expanded(
-          child: PagedList(
-            controller: ctl,
-            itemBuilder: (context, r) {
-              final mc = marginColor(r['color']);
-              return Card(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: ListTile(
-                  leading: Text(r['src'] == 'pos' ? '🏪' : '🌐', style: const TextStyle(fontSize: 22)),
-                  title: Text('${r['number']} · ${r['customer'] ?? ''}'),
-                  subtitle: Text('${Fmt.date(r['at'])} · ربح ${moneyShort(r['profit'])}${r['margin'] != null ? ' (${r['margin']}%)' : ''}', style: TextStyle(color: mc)),
-                  trailing: Text(money(r['revenue']), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  onTap: r['src'] == 'pos' ? () => push(context, SaleDetailScreen(id: n(r['id']).toInt())) : null,
-                ),
-              );
-            },
+          child: TabBarView(
+            controller: tabs,
+            children: [
+              const _Capital(),
+              _Profit(range: range),
+              _Products(range: range),
+              _Invoices(range: range),
+              const _Dues(),
+              MovesView(from: range.from, to: range.to),
+            ],
           ),
         ),
       ],
+    ),
+  );
+}
+
+/// التاريخ من / إلى
+class DateRangeBar extends StatelessWidget {
+  const DateRangeBar({super.key, required this.value, required this.onChanged});
+
+  final Range value;
+  final ValueChanged<Range> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget box(String label, String v, Key key, void Function(String) set) => Expanded(
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(14),
+        onTap: () async {
+          final d = await pickDate(context, v);
+          if (d != null) set(d);
+        },
+        child: InputDecorator(
+          decoration: InputDecoration(labelText: label, isDense: true, prefixIcon: const Icon(Icons.event_rounded, size: 20)),
+          child: Text(v, textDirection: TextDirection.ltr, textAlign: TextAlign.start),
+        ),
+      ),
+    );
+    void emit(String f, String t) => onChanged(f.compareTo(t) <= 0 ? (from: f, to: t) : (from: t, to: f));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      child: Row(
+        children: [box('من', value.from, const Key('range_from'), (d) => emit(d, value.to)), const SizedBox(width: 10), box('إلى', value.to, const Key('range_to'), (d) => emit(value.from, d))],
+      ),
     );
   }
 }
 
+/// معادلة كبيرة: صندوق ملوّن
+class _EqBox extends StatelessWidget {
+  const _EqBox(this.label, this.value, this.sub, this.color, {super.key});
+
+  final String label, value, sub;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: color.withValues(alpha: .25)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13),
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            value,
+            style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 22),
+          ),
+        ),
+        Text(sub, style: const TextStyle(fontSize: 11.5)),
+      ],
+    ),
+  );
+}
+
+Widget _warn(String text) => Padding(
+  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+  child: Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: Brand.amber.withValues(alpha: .1), borderRadius: BorderRadius.circular(14)),
+    child: Row(
+      children: [
+        const Icon(Icons.warning_amber_rounded, color: Brand.amber),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(text, style: const TextStyle(color: Brand.amber, fontSize: 13)),
+        ),
+      ],
+    ),
+  ),
+);
+
+Widget _empty(String text, IconData icon) => ListView(
+  children: [
+    const SizedBox(height: 60),
+    EmptyView(icon: icon, text: text),
+  ],
+);
+
+/// تبويب بفترة: يعيد التحميل عند تغيير التاريخ
+mixin _RangeReload<T extends StatefulWidget> on State<T>, Loader<T> {
+  Range get range;
+  Range? _last;
+
+  @override
+  void didUpdateWidget(T old) {
+    super.didUpdateWidget(old);
+    if (_last != null && _last != range) {
+      _last = range;
+      setState(() => data = null);
+      reload();
+    }
+  }
+
+  Map<String, String> get rq {
+    _last = range;
+    return {'from': range.from, 'to': range.to};
+  }
+}
+
+// ===== رأس المال: البضاعة الموجودة بسعر التكلفة =====
 class _Capital extends StatefulWidget {
   const _Capital();
 
@@ -561,75 +212,138 @@ class _CapitalState extends State<_Capital> with Loader, AutomaticKeepAliveClien
   Widget build(BuildContext context) {
     super.build(context);
     return body((d) {
-      final a = mapOf(d['assets']);
-      final l = mapOf(d['liabilities']);
-      final e = mapOf(d['equity']);
       final inv = mapOf(d['inventory']);
+      final e = mapOf(d['equity']);
       return ListView(
-        padding: const EdgeInsets.only(top: 12, bottom: 40),
+        padding: const EdgeInsets.only(top: 14, bottom: 40),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
             child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(gradient: Brand.header, borderRadius: BorderRadius.circular(18)),
+              key: const Key('capital_box'),
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(gradient: Brand.header, borderRadius: BorderRadius.circular(20)),
               child: Column(
                 children: [
-                  const Text('صافي قيمة الشركة', style: TextStyle(color: Brand.navy)),
-                  Text(
-                    money(e['net_worth']),
-                    style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w900, fontSize: 26),
+                  const Text(
+                    'رأس المال',
+                    style: TextStyle(color: Brand.navy, fontWeight: FontWeight.w700),
                   ),
-                  Text('حتى ${d['as_of'] ?? ''}', style: const TextStyle(color: Brand.navy, fontSize: 12)),
+                  Text(
+                    money(e['capital'] ?? inv['cost_value']),
+                    style: const TextStyle(color: Brand.navy, fontWeight: FontWeight.w900, fontSize: 28),
+                  ),
+                  const Text('البضاعة الموجودة بسعر التكلفة', style: TextStyle(color: Brand.navy, fontSize: 12.5)),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${inv['units'] ?? 0} قطعة (${inv['items'] ?? 0} صنف)',
+                    style: const TextStyle(color: Brand.navy, fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
                 ],
               ),
             ),
           ),
-          SectionCard(
-            title: 'الأصول',
-            icon: Icons.account_balance_rounded,
+          if (n(inv['missing_cost']) > 0) _warn('${inv['missing_cost']} منتج بدون سعر تكلفة — رأس المال أقل من الحقيقة. أضف التكلفة من صفحة المنتجات.'),
+        ],
+      );
+    });
+  }
+}
+
+// ===== الأرباح: الربح − المصاريف = الصافي =====
+class _Profit extends StatefulWidget {
+  const _Profit({required this.range});
+
+  final Range range;
+
+  @override
+  State<_Profit> createState() => _ProfitState();
+}
+
+class _ProfitState extends State<_Profit> with Loader, _RangeReload, AutomaticKeepAliveClientMixin {
+  @override
+  Range get range => widget.range;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/profit', rq);
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return body((p) {
+      final op = profitAfterDelivery(p);
+      final dl = mapOf(p['delivery']);
+      final spent = n(p['expenses']) + n(p['fees']);
+      final net = n(p['net_profit']);
+      final cats = listOf(p['expenses_by_category']);
+      return ListView(
+        padding: const EdgeInsets.only(top: 12, bottom: 40),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Column(
               children: [
-                for (final acc in listOf(a['accounts'])) KV('${acc['name']}', money(acc['balance'])),
-                KV('النقد في الحسابات', money(a['cash'])),
-                KV('قيمة المخزون (بالتكلفة)', money(a['inventory'])),
-                KV('الآجل على العملاء', money(a['receivables'])),
-                KV('إجمالي الأصول', money(a['total']), bold: true),
+                Row(
+                  children: [
+                    Expanded(child: _EqBox('الربح', money(op), 'من ${p['orders'] ?? 0} فاتورة وطلب', Brand.green)),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Text('−', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                    ),
+                    Expanded(child: _EqBox('المصاريف', money(spent), 'إيجار، رواتب، …', Brand.red)),
+                  ],
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4),
+                  child: Text('=', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: _EqBox(net < 0 ? 'خسارة' : 'الصافي لك', money(net.abs()), 'د.ك', net < 0 ? Brand.red : Brand.teal, key: const Key('net_profit')),
+                ),
+              ],
+            ),
+          ),
+          if (n(p['missing_cost']) > 0) _warn('${p['missing_cost']} صنف مباع بدون تكلفة — الربح غير دقيق. أضف التكلفة من صفحة المنتجات.'),
+          SectionCard(
+            title: 'كيف طلع الربح؟',
+            icon: Icons.calculate_rounded,
+            child: Column(
+              children: [
+                KV('المبيعات', money(p['revenue'])),
+                KV('تكلفة البضاعة', money(-n(p['cogs']))),
+                if (n(dl['count']) > 0) KV('أجرة المندوب والشحن', money(-n(dl['cost']))),
+                const Divider(),
+                KV('الربح', money(op), bold: true, valueColor: _sign(op)),
               ],
             ),
           ),
           SectionCard(
-            title: 'الالتزامات',
-            icon: Icons.receipt_long_rounded,
+            title: 'المصاريف',
+            icon: Icons.money_off_rounded,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                KV('مستحق للموردين', money(l['suppliers']), valueColor: Brand.red),
-                KV('مصروفات مستحقة', money(l['expenses_due']), valueColor: Brand.red),
-                KV('إجمالي الالتزامات', money(l['total']), bold: true),
-              ],
-            ),
-          ),
-          SectionCard(
-            title: 'المخزون',
-            icon: Icons.inventory_2_rounded,
-            child: Column(
-              children: [
-                KV('عدد القطع', '${inv['units'] ?? 0}'),
-                KV('القيمة بسعر البيع', money(inv['retail_value'])),
-                KV('الربح المتوقع', money(inv['expected_profit']), valueColor: Brand.green),
-                if (n(inv['missing_cost']) > 0) KV('منتجات بدون تكلفة', '${inv['missing_cost']}', valueColor: Brand.amber),
-              ],
-            ),
-          ),
-          SectionCard(
-            title: 'حقوق المالك',
-            icon: Icons.person_rounded,
-            child: Column(
-              children: [
-                KV('الرصيد الافتتاحي', money(e['opening'])),
-                KV('إيداعات المالك', money(e['owner_deposits'])),
-                KV('سحوبات المالك', money(e['owner_withdrawals'])),
-                KV('الأرباح المحتجزة', money(e['retained']), valueColor: Brand.green),
+                if (spent > 0.0005) ...[
+                  for (final c in cats) KV(c['name'].toString(), money(c['amount'])),
+                  if (n(p['fees']) > 0.0005) KV('عمولات كي نت والبطاقات', money(p['fees'])),
+                  const Divider(),
+                  KV('المجموع', money(spent), bold: true),
+                ] else
+                  const Text('لا توجد مصاريف في هذه الفترة.'),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const Key('go_expenses'),
+                  onPressed: () async {
+                    await push(context, const ExpensesScreen());
+                    reload();
+                  },
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('إضافة / إدارة المصاريف'),
+                ),
               ],
             ),
           ),
@@ -639,106 +353,336 @@ class _CapitalState extends State<_Capital> with Loader, AutomaticKeepAliveClien
   }
 }
 
-class _Control extends _Ranged {
-  const _Control();
+// ===== الربح حسب المنتج =====
+class _Products extends StatefulWidget {
+  const _Products({required this.range});
+
+  final Range range;
 
   @override
-  State<_Control> createState() => _ControlState();
+  State<_Products> createState() => _ProductsState();
 }
 
-class _ControlState extends State<_Control> with Loader, _RangedState, AutomaticKeepAliveClientMixin {
+class _ProductsState extends State<_Products> with Loader, _RangeReload, AutomaticKeepAliveClientMixin {
+  @override
+  Range get range => widget.range;
+
   @override
   bool get wantKeepAlive => true;
 
   @override
-  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/control', {'from': period.from, 'to': period.to});
+  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/breakdown', {...rq, 'by': 'product'});
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return ranged((d) {
-      final t = mapOf(d['totals']);
-      final cashiers = listOf(d['cashiers']);
-      final voids = listOf(d['voids']);
-      final below = listOf(d['below']);
-      final disc = listOf(d['discounts']);
-      final acts = listOf(d['activity']);
-      Widget open(Map<String, dynamic> r) => IconButton(
-        icon: const Icon(Icons.chevron_left_rounded),
-        onPressed: () => push(context, SaleDetailScreen(id: n(r['id']).toInt())),
-      );
+    return body((d) {
+      final rows = listOf(d['rows'])..sort((a, b) => n(b['profit']).compareTo(n(a['profit'])));
+      if (rows.isEmpty) return _empty('لا توجد مبيعات في هذه الفترة', Icons.bar_chart_rounded);
+      final sum = rows.fold<num>(0, (a, r) => a + n(r['profit']));
       return ListView(
-        padding: const EdgeInsets.only(bottom: 40),
+        padding: const EdgeInsets.only(top: 6, bottom: 40),
         children: [
-          StatGrid([
-            StatBox('فواتير ملغاة', '${t['voids'] ?? 0} · ${moneyShort(t['voids_total'])}', icon: Icons.cancel_rounded, color: Brand.red),
-            StatBox('بأقل من التكلفة', '${t['below'] ?? 0} · خسارة ${moneyShort(t['below_loss'])}', icon: Icons.trending_down_rounded, color: Brand.amber),
-            StatBox('خصومات', '${t['discounts'] ?? 0} · ${moneyShort(t['off'])}', icon: Icons.percent_rounded, color: Brand.blue),
-            StatBox('مرتجع', money(t['refunded']), icon: Icons.undo_rounded, color: Brand.orange),
-          ]),
-          if (cashiers.isNotEmpty)
-            SectionCard(
-              title: 'مبيعات كل كاشير',
-              icon: Icons.badge_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [
-                  for (final c in cashiers)
-                    Line(
-                      c['name'].toString(),
-                      sub: '${c['count']} فاتورة · متوسط ${moneyShort(c['average'])} · خصومات ${moneyShort(c['off_total'])} · ملغاة ${c['voids']} · ربح ${moneyShort(c['profit'])}',
-                      amount: money(c['total']),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: [
+                Expanded(child: Text('${rows.length} منتج')),
+                Text(
+                  'ربح ${money(sum)}',
+                  style: TextStyle(fontWeight: FontWeight.w900, color: _sign(sum)),
+                ),
+              ],
+            ),
+          ),
+          for (final r in rows)
+            Card(
+              key: Key('rp_${r['id']}'),
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: ListTile(
+                leading: NetImage(r['image']?.toString(), size: 44),
+                title: Text(
+                  r['name'].toString(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text('${r['qty']} قطعة · مبيعات ${moneyShort(r['revenue'])}${r['no_cost'] == true ? ' · بدون تكلفة' : ''}', style: const TextStyle(fontSize: 12)),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      money(r['profit']),
+                      style: TextStyle(fontWeight: FontWeight.w900, color: _sign(n(r['profit']))),
                     ),
-                ],
+                    Text('ربح${r['margin'] != null ? ' · ${r['margin']}%' : ''}', style: const TextStyle(fontSize: 11.5)),
+                  ],
+                ),
+                onTap: r['id'] == null ? null : () => push(context, ProductSalesScreen(productId: n(r['id']).toInt(), range: range)),
               ),
-            ),
-          if (voids.isNotEmpty)
-            SectionCard(
-              title: 'الفواتير الملغاة',
-              icon: Icons.cancel_outlined,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [
-                  for (final v in voids)
-                    Line(
-                      '${v['number']} · ${money(v['total'])}',
-                      sub: '${v['void_reason'] ?? ''} · ${v['cashier'] ?? ''} ← ألغاها ${v['voided_by'] ?? ''} · ${Fmt.date(v['voided_at'])}',
-                      trailing: open(v),
-                    ),
-                ],
-              ),
-            ),
-          if (below.isNotEmpty)
-            SectionCard(
-              title: 'البيع بأقل من التكلفة',
-              icon: Icons.trending_down_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [
-                  for (final b in below) Line('${b['number']} · خسارة ${money(b['loss'])}', sub: '${listOf(b['items']).map((i) => i['name']).join('، ')} · ${b['cashier'] ?? ''}', trailing: open(b)),
-                ],
-              ),
-            ),
-          if (disc.isNotEmpty)
-            SectionCard(
-              title: 'الخصومات',
-              icon: Icons.percent_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(
-                children: [
-                  for (final x in disc) Line('${x['number']} · خصم ${money(x['off'])} (${x['pct']}%)', sub: '${x['reason'] ?? ''} · ${x['cashier'] ?? ''} · ${Fmt.date(x['at'])}', trailing: open(x)),
-                ],
-              ),
-            ),
-          if (acts.isNotEmpty)
-            SectionCard(
-              title: 'عمليات حساسة',
-              icon: Icons.policy_rounded,
-              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-              child: Column(children: [for (final a in acts) Line(a['label'].toString(), sub: '${a['cashier'] ?? ''} · ${Fmt.date(a['at'])}')]),
             ),
         ],
       );
     });
+  }
+}
+
+// ===== الربح حسب الفاتورة =====
+class _Invoices extends StatefulWidget {
+  const _Invoices({required this.range});
+
+  final Range range;
+
+  @override
+  State<_Invoices> createState() => _InvoicesState();
+}
+
+class _InvoicesState extends State<_Invoices> with AutomaticKeepAliveClientMixin {
+  late final ctl = PagedController((page) => Pos.get(context, 'reports/invoices', {'from': widget.range.from, 'to': widget.range.to, 'source': 'all', 'page': page}), key: 'invoices');
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    ctl.refresh();
+  }
+
+  @override
+  void didUpdateWidget(_Invoices old) {
+    super.didUpdateWidget(old);
+    if (old.range != widget.range) ctl.refresh();
+  }
+
+  @override
+  void dispose() {
+    ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Column(
+      children: [
+        ListenableBuilder(
+          listenable: ctl,
+          builder: (context, _) => ctl.meta['total'] == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                  child: Align(alignment: AlignmentDirectional.centerStart, child: Text('${ctl.meta['total']} فاتورة وطلب')),
+                ),
+        ),
+        Expanded(
+          child: PagedList(
+            controller: ctl,
+            emptyIcon: Icons.receipt_long_outlined,
+            itemBuilder: (context, x) {
+              final pos = x['src'] == 'pos';
+              final pr = n(x['profit']);
+              return Card(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: ListTile(
+                  leading: IconBox(pos ? Icons.storefront_rounded : Icons.shopping_bag_rounded, color: pos ? Brand.teal : Brand.blue),
+                  title: Text(
+                    '${x['number'] ?? '#${x['id']}'}',
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.start,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text([pos ? 'المحل' : 'المتجر', if ((x['customer'] ?? '').toString().isNotEmpty) x['customer'], Fmt.date(x['at'])].join(' · '), style: const TextStyle(fontSize: 12)),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        money(pr),
+                        style: TextStyle(fontWeight: FontWeight.w900, color: _sign(pr)),
+                      ),
+                      Text('ربح · من ${moneyShort(x['revenue'])}', style: const TextStyle(fontSize: 11.5)),
+                    ],
+                  ),
+                  onTap: () => push(context, pos ? SaleDetailScreen(id: n(x['id']).toInt()) : OrderDetailScreen(orderId: n(x['id']).toInt())),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ===== المستحقات على العملاء (الآن) =====
+class _Dues extends StatefulWidget {
+  const _Dues();
+
+  @override
+  State<_Dues> createState() => _DuesState();
+}
+
+class _DuesState extends State<_Dues> with Loader, AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'customers', {'due': 1});
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return body((d) {
+      final cs = listOf(d['customers']);
+      final noCust = n(d['no_customer_due']);
+      final total = n(d['due_total']) + noCust;
+      return ListView(
+        padding: const EdgeInsets.only(top: 14, bottom: 40),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: _EqBox('المستحق على العملاء', money(total), 'فلوس لك لم تُدفع بعد', Brand.red, key: const Key('dues_total')),
+          ),
+          if (cs.isEmpty && noCust <= 0.0005) const EmptyView(icon: Icons.thumb_up_alt_rounded, text: 'لا توجد مستحقات — كل العملاء دافعين 👍'),
+          for (final c in cs)
+            Card(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: ListTile(
+                leading: const IconBox(Icons.person_rounded, color: Brand.red),
+                title: Text((c['name'] ?? c['phone'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${c['phone'] ?? ''}', textDirection: TextDirection.ltr, textAlign: TextAlign.start),
+                trailing: Text(
+                  money(c['due']),
+                  style: const TextStyle(fontWeight: FontWeight.w900, color: Brand.red),
+                ),
+                onTap: () async {
+                  await push(context, PosCustomerScreen(id: n(c['id']).toInt()));
+                  reload();
+                },
+              ),
+            ),
+          if (noCust > 0.0005)
+            Card(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: ListTile(
+                leading: const IconBox(Icons.receipt_long_rounded, color: Brand.amber),
+                title: const Text('فواتير بدون اسم عميل', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('عرض الفواتير المستحقة'),
+                trailing: Text(
+                  money(noCust),
+                  style: const TextStyle(fontWeight: FontWeight.w900, color: Brand.red),
+                ),
+                onTap: () => push(context, const SalesScreen(filter: 'due', title: 'الفواتير المستحقة')),
+              ),
+            ),
+          if (n(d['pages']) > 1)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: OutlinedButton(onPressed: () => push(context, const PosCustomersScreen()), child: const Text('عرض الكل')),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+// ===== مبيعات منتج واحد (المحل + الأونلاين) =====
+class ProductSalesScreen extends StatefulWidget {
+  const ProductSalesScreen({super.key, required this.productId, this.range});
+
+  final int productId;
+  final Range? range;
+
+  @override
+  State<ProductSalesScreen> createState() => _ProductSalesScreenState();
+}
+
+class _ProductSalesScreenState extends State<ProductSalesScreen> with Loader {
+  late Range range = widget.range ?? monthRange();
+
+  @override
+  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'reports/product-sales', {'product_id': widget.productId, 'from': range.from, 'to': range.to});
+
+  @override
+  Widget build(BuildContext context) {
+    final pr = mapOf(data?['product']);
+    return Scaffold(
+      appBar: AppBar(title: Text(pr['name']?.toString() ?? 'مبيعات المنتج')),
+      body: Column(
+        children: [
+          DateRangeBar(
+            value: range,
+            onChanged: (r) {
+              setState(() => range = r);
+              reload();
+            },
+          ),
+          Expanded(
+            child: body((d) {
+              final t = mapOf(d['totals']);
+              final sales = listOf(d['sales']);
+              return ListView(
+                padding: const EdgeInsets.only(top: 8, bottom: 40),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Row(
+                      children: [
+                        NetImage(pr['image']?.toString(), size: 56, radius: 14),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(pr['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  StatGrid([
+                    StatBox('القطع المباعة', '${t['qty'] ?? 0} (المحل ${t['pos'] ?? 0} · أونلاين ${t['online'] ?? 0})', icon: Icons.widgets_rounded, color: Brand.blue),
+                    StatBox('المبيعات', money(t['revenue']), icon: Icons.payments_rounded, color: Brand.teal),
+                    StatBox('التكلفة', money(t['cost']), icon: Icons.inventory_2_rounded, color: Brand.amber),
+                    StatBox('الربح${t['margin'] != null ? ' · ${t['margin']}%' : ''}', money(t['profit']), icon: Icons.trending_up_rounded, color: _sign(n(t['profit']))),
+                  ]),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Text('كل المبيعات', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                  if (sales.isEmpty) const EmptyView(icon: Icons.bar_chart_rounded, text: 'لا توجد مبيعات لهذا المنتج في هذه الفترة. جرّب فترة أطول.'),
+                  for (final x in sales)
+                    Card(
+                      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      child: ListTile(
+                        leading: IconBox(x['src'] == 'pos' ? Icons.storefront_rounded : Icons.shopping_bag_rounded, color: x['src'] == 'pos' ? Brand.teal : Brand.blue),
+                        title: Text('${x['number'] ?? '#${x['id']}'}', textDirection: TextDirection.ltr, textAlign: TextAlign.start),
+                        subtitle: Text(
+                          [
+                            x['src'] == 'pos' ? 'المحل' : 'أونلاين',
+                            Fmt.date(x['at']),
+                            if ((x['customer'] ?? '').toString().isNotEmpty) x['customer'],
+                            if ((x['variant'] ?? '').toString().isNotEmpty) x['variant'],
+                            '× ${x['qty']}',
+                            if (n(x['returned']) > 0) 'مرتجع ${x['returned']}',
+                          ].join(' · '),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(money(x['revenue']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                            Text('ربح ${moneyShort(x['profit'])}', style: TextStyle(fontSize: 11.5, color: _sign(n(x['profit'])))),
+                          ],
+                        ),
+                        onTap: () => push(context, x['src'] == 'pos' ? SaleDetailScreen(id: n(x['id']).toInt()) : OrderDetailScreen(orderId: n(x['id']).toInt())),
+                      ),
+                    ),
+                ],
+              );
+            }),
+          ),
+        ],
+      ),
+    );
   }
 }

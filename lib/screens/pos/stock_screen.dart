@@ -10,7 +10,7 @@ import 'pos_core.dart';
 import 'purchases_screen.dart';
 import 'sales_screen.dart';
 
-/// المخزون: قيمة المخزون، حركات المخزون، الأرقام التسلسلية/IMEI، تواريخ الانتهاء
+/// المخزون: قيمة المخزون (بالتكلفة)، حركات المخزون، الأرقام التسلسلية/IMEI
 class StockScreen extends StatelessWidget {
   const StockScreen({super.key, this.initial = 0});
 
@@ -18,7 +18,7 @@ class StockScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-    length: 4,
+    length: 3,
     initialIndex: initial,
     child: Scaffold(
       appBar: AppBar(
@@ -30,11 +30,10 @@ class StockScreen extends StatelessWidget {
             Tab(text: 'القيمة'),
             Tab(text: 'الحركات'),
             Tab(text: 'IMEI / السيريال'),
-            Tab(text: 'الانتهاء'),
           ],
         ),
       ),
-      body: const TabBarView(children: [_Value(), _Movements(), SerialsView(), _Expiry()]),
+      body: const TabBarView(children: [_Value(), MovesView(), SerialsView()]),
     ),
   );
 }
@@ -63,8 +62,6 @@ class _ValueState extends State<_Value> with Loader, AutomaticKeepAliveClientMix
         children: [
           StatGrid([
             StatBox('القيمة بالتكلفة', money(v['cost_value']), icon: Icons.inventory_2_rounded, color: Brand.teal),
-            StatBox('القيمة بسعر البيع', money(v['retail_value']), icon: Icons.sell_rounded, color: Brand.blue),
-            StatBox('الربح المتوقع', money(v['expected_profit']), icon: Icons.trending_up_rounded, color: Brand.green),
             StatBox('عدد القطع', '${v['units'] ?? 0}', icon: Icons.widgets_rounded, color: Brand.amber),
             StatBox('أصناف بها مخزون', '${v['items'] ?? 0}', icon: Icons.category_rounded, color: Brand.navy2),
             if (n(v['missing_cost']) > 0) StatBox('بدون تكلفة', '${v['missing_cost']}', icon: Icons.warning_amber_rounded, color: Brand.red),
@@ -75,16 +72,46 @@ class _ValueState extends State<_Value> with Loader, AutomaticKeepAliveClientMix
   }
 }
 
-class _Movements extends StatefulWidget {
-  const _Movements();
+/// مجموعات فلتر حركة المخزون (نفس لوحة الويب)
+const moveGroups = [
+  ('', 'الكل'),
+  ('purchase,purchase_cancel', 'شراء'),
+  ('pos_sale,pos_void,pos_return,damaged,online_order,order_change', 'بيع'),
+  ('manual,dashboard,app,new,opening,count', 'إدخال يدوي'),
+  ('deleted', 'حذف'),
+];
+
+const _moveShort = {
+  'purchase': 'شراء',
+  'purchase_cancel': 'إلغاء شراء',
+  'pos_sale': 'بيع',
+  'online_order': 'بيع أونلاين',
+  'pos_void': 'إلغاء بيع',
+  'pos_return': 'مرتجع',
+  'damaged': 'تالف',
+  'order_change': 'تعديل طلب',
+  'manual': 'إدخال يدوي',
+  'dashboard': 'إدخال يدوي',
+  'app': 'إدخال يدوي',
+  'new': 'منتج جديد',
+  'opening': 'إدخال يدوي',
+  'count': 'جرد',
+  'deleted': 'حذف منتج',
+};
+
+/// حركة المخزون: النوع، المنتج، تغيير الكمية، الكمية الجديدة، التاريخ، المرجع، العميل/المورد
+class MovesView extends StatefulWidget {
+  const MovesView({super.key, this.from, this.to});
+
+  final String? from, to;
 
   @override
-  State<_Movements> createState() => _MovementsState();
+  State<MovesView> createState() => _MovesViewState();
 }
 
-class _MovementsState extends State<_Movements> with AutomaticKeepAliveClientMixin {
+class _MovesViewState extends State<MovesView> with AutomaticKeepAliveClientMixin {
   String type = '';
-  late final ctl = PagedController((page) => Pos.get(context, 'movements', {'type': type, 'page': page}), key: 'movements');
+  late final ctl = PagedController((page) => Pos.get(context, 'movements', {'type': type, 'page': page, 'from': widget.from ?? '', 'to': widget.to ?? ''}), key: 'movements');
 
   @override
   bool get wantKeepAlive => true;
@@ -96,63 +123,132 @@ class _MovementsState extends State<_Movements> with AutomaticKeepAliveClientMix
   }
 
   @override
+  void didUpdateWidget(MovesView old) {
+    super.didUpdateWidget(old);
+    if (old.from != widget.from || old.to != widget.to) ctl.refresh();
+  }
+
+  @override
   void dispose() {
     ctl.dispose();
     super.dispose();
   }
 
+  void _open(Map<String, dynamic> m) {
+    final id = n(m['ref_id']).toInt();
+    if (id == 0) return;
+    switch (m['ref_type']) {
+      case 'sale':
+        push(context, SaleDetailScreen(id: id));
+      case 'purchase':
+        push(context, PurchaseScreen(id: id));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return ListenableBuilder(
-      listenable: ctl,
-      builder: (context, _) {
-        final types = listOf(ctl.meta['types']);
-        return Column(
-          children: [
-            if (types.isNotEmpty)
-              FilterChips(
-                options: [('', 'الكل', null), for (final t in types) (t['id'].toString(), t['label'].toString(), null)],
-                value: type,
-                onChanged: (v) {
-                  setState(() => type = v);
-                  ctl.refresh();
-                },
-              ),
-            Expanded(
-              child: PagedList(
-                controller: ctl,
-                emptyIcon: Icons.swap_vert_rounded,
-                itemBuilder: (context, m) {
-                  final ch = n(m['change']).toInt();
-                  return Card(
-                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: ListTile(
-                      leading: IconBox(ch >= 0 ? Icons.add_rounded : Icons.remove_rounded, color: ch >= 0 ? Brand.green : Brand.red),
-                      title: Text(m['product']?.toString() ?? '—', maxLines: 2, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                        [m['type_label'], m['ref'], m['note'], m['admin'], Fmt.date(m['at'])].where((e) => e != null && e.toString().isNotEmpty).join(' · '),
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${ch >= 0 ? '+' : ''}$ch',
-                            style: TextStyle(fontWeight: FontWeight.w900, color: ch >= 0 ? Brand.green : Brand.red),
+    return Column(
+      children: [
+        FilterChips(
+          key: const Key('move_types'),
+          options: [for (final g in moveGroups) (g.$1, g.$2, null)],
+          value: type,
+          onChanged: (v) {
+            setState(() => type = v);
+            ctl.refresh();
+          },
+        ),
+        ListenableBuilder(
+          listenable: ctl,
+          builder: (context, _) => ctl.meta['total'] == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text('${ctl.meta['total']} حركة', style: const TextStyle(fontSize: 12.5, color: Brand.slate)),
+                  ),
+                ),
+        ),
+        Expanded(
+          child: PagedList(
+            controller: ctl,
+            emptyIcon: Icons.swap_vert_rounded,
+            itemBuilder: (context, m) {
+              final ch = n(m['change']).toInt();
+              final c = ch >= 0 ? Brand.green : Brand.red;
+              final label = _moveShort[m['type']] ?? m['type_label']?.toString() ?? '';
+              final canOpen = (m['ref_type'] == 'sale' || m['ref_type'] == 'purchase') && m['ref_id'] != null;
+              return Card(
+                key: Key('mv_${m['id']}'),
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: canOpen ? () => _open(m) : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 56,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(color: c.withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
+                          child: Column(
+                            children: [
+                              Text(
+                                '${ch >= 0 ? '+' : ''}$ch',
+                                textDirection: TextDirection.ltr,
+                                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: c),
+                              ),
+                              Text('= ${m['after']}', style: const TextStyle(fontSize: 11)),
+                            ],
                           ),
-                          Text('= ${m['after']}', style: const TextStyle(fontSize: 12)),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                                    decoration: BoxDecoration(color: Brand.navy2.withValues(alpha: .1), borderRadius: BorderRadius.circular(8)),
+                                    child: Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      Fmt.date(m['at']),
+                                      style: const TextStyle(fontSize: 11.5, color: Brand.slate),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                m['product']?.toString() ?? '—',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              if (m['ref'] != null || m['party'] != null)
+                                Text([if (m['ref'] != null) '#${m['ref']}', if (m['party'] != null) m['party']].join(' · '), style: const TextStyle(fontSize: 12, color: Brand.slate)),
+                            ],
+                          ),
+                        ),
+                        if (canOpen) const Icon(Icons.chevron_left_rounded, color: Brand.slate),
+                      ],
                     ),
-                  );
-                },
-              ),
-            ),
-          ],
-        );
-      },
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -250,67 +346,6 @@ class _SerialsViewState extends State<SerialsView> with Loader, AutomaticKeepAli
                       onTap: s['sale_id'] != null
                           ? () => push(context, SaleDetailScreen(id: n(s['sale_id']).toInt()))
                           : (s['purchase_id'] != null ? () => push(context, PurchaseScreen(id: n(s['purchase_id']).toInt())) : null),
-                    ),
-                  ),
-              ],
-            );
-          }),
-        ),
-      ],
-    );
-  }
-}
-
-class _Expiry extends StatefulWidget {
-  const _Expiry();
-
-  @override
-  State<_Expiry> createState() => _ExpiryState();
-}
-
-class _ExpiryState extends State<_Expiry> with Loader, AutomaticKeepAliveClientMixin {
-  int days = 30;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Future<Map<String, dynamic>> fetch() => Pos.get(context, 'expiry', {'days': days});
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return Column(
-      children: [
-        FilterChips(
-          options: const [('7', '7 أيام', null), ('30', '30 يوم', null), ('90', '90 يوم', null), ('365', 'سنة', null)],
-          value: '$days',
-          onChanged: (v) {
-            setState(() => days = int.parse(v));
-            reload();
-          },
-        ),
-        Expanded(
-          child: body((d) {
-            final rows = listOf(d['items']);
-            if (rows.isEmpty) {
-              return ListView(
-                children: const [
-                  SizedBox(height: 60),
-                  EmptyView(icon: Icons.event_available_rounded, text: 'لا توجد منتجات قريبة الانتهاء'),
-                ],
-              );
-            }
-            return ListView(
-              padding: const EdgeInsets.only(bottom: 40),
-              children: [
-                for (final r in rows)
-                  Card(
-                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: ListTile(
-                      leading: IconBox(Icons.event_busy_rounded, color: r['expired'] == true ? Brand.red : Brand.amber),
-                      title: Text(r['name'].toString()),
-                      subtitle: Text('ينتهي ${r['expiry_date']} · ${r['expired'] == true ? 'منتهي' : 'بعد ${r['days']} يوم'} · الكمية ${r['qty']} · ${r['purchase'] ?? ''}'),
                     ),
                   ),
               ],

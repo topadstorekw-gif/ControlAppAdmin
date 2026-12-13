@@ -15,6 +15,14 @@ const supplierMethods = {'cash': 'كاش', 'knet': 'كي نت', 'bank': 'تحو�
 
 // ───────────────────────── الموردين ─────────────────────────
 
+/// رصيد المورد بكلام واضح: (اللون، العنوان، المبلغ)
+(Color, String, String) supplierBalance(dynamic balance) {
+  final b = n(balance);
+  if (b > 0.0005) return (Brand.red, 'مطلوب منك للمورد', money(b));
+  if (b < -0.0005) return (Brand.green, 'مطلوب من المورد لك', money(-b));
+  return (Brand.slate, 'خالص', money(0));
+}
+
 class SuppliersScreen extends StatefulWidget {
   const SuppliersScreen({super.key});
 
@@ -61,12 +69,17 @@ class _SuppliersScreenState extends State<SuppliersScreen> with Loader {
         Expanded(
           child: body((d) {
             final list = listOf(d['suppliers']);
+            num sum(String k) => list.fold<num>(0, (a, x) => a + n(x[k]));
+            final owe = list.fold<num>(0, (a, x) => a + (n(x['balance']) > 0 ? n(x['balance']) : 0));
+            final owed = list.fold<num>(0, (a, x) => a + (n(x['balance']) < 0 ? -n(x['balance']) : 0));
             return ListView(
               padding: const EdgeInsets.only(bottom: 90),
               children: [
                 StatGrid([
-                  StatBox('عدد الموردين', '${list.length}', icon: Icons.store_rounded, color: Brand.teal),
-                  StatBox('مستحق للموردين', money(d['total_due']), icon: Icons.schedule_rounded, color: Brand.red),
+                  StatBox('قيمة المشتريات كاملة', money(sum('purchases')), icon: Icons.shopping_cart_rounded, color: Brand.teal),
+                  StatBox('المدفوع للموردين', money(sum('paid')), icon: Icons.payments_rounded, color: Brand.blue),
+                  StatBox('مطلوب منك للموردين', money(owe), icon: Icons.schedule_rounded, color: owe > 0 ? Brand.red : Brand.slate),
+                  StatBox('مطلوب من الموردين لك', money(owed), icon: Icons.savings_rounded, color: owed > 0 ? Brand.green : Brand.slate),
                 ]),
                 if (list.isEmpty) const EmptyView(icon: Icons.store_outlined, text: 'لا يوجد موردين'),
                 for (final s in list)
@@ -76,13 +89,26 @@ class _SuppliersScreenState extends State<SuppliersScreen> with Loader {
                       key: Key('sup_${s['id']}'),
                       leading: IconBox(Icons.store_rounded, color: s['is_active'] == false ? Colors.grey : Brand.teal),
                       title: Text(s['name'].toString()),
-                      subtitle: Text([s['contact_name'], s['phone'], 'مشتريات ${moneyShort(s['purchases'])}'].where((e) => e != null && e.toString().isNotEmpty).join(' · ')),
-                      trailing: n(s['balance']) > 0
-                          ? Text(
-                              money(s['balance']),
-                              style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w800),
-                            )
-                          : null,
+                      subtitle: Text(
+                        ['المشتريات ${moneyShort(s['purchases'])}', 'المدفوع ${moneyShort(s['paid'])}', s['phone']].where((e) => e != null && e.toString().isNotEmpty).join(' · '),
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                      trailing: Builder(
+                        builder: (_) {
+                          final (c, l, a) = supplierBalance(s['balance']);
+                          return Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                a,
+                                style: TextStyle(color: c, fontWeight: FontWeight.w900),
+                              ),
+                              Text(l, style: TextStyle(color: c, fontSize: 11)),
+                            ],
+                          );
+                        },
+                      ),
                       onTap: () async {
                         await push(context, SupplierScreen(id: n(s['id']).toInt()));
                         reload();
@@ -163,11 +189,16 @@ class _SupplierScreenState extends State<SupplierScreen> with Loader {
         return ListView(
           padding: const EdgeInsets.only(top: 12, bottom: 40),
           children: [
-            StatGrid([
-              StatBox('المشتريات', money(s['purchases']), icon: Icons.shopping_cart_rounded, color: Brand.teal),
-              StatBox('المدفوع', money(s['paid']), icon: Icons.payments_rounded, color: Brand.green),
-              StatBox('الرصيد المستحق', money(s['balance']), icon: Icons.schedule_rounded, color: n(s['balance']) > 0 ? Brand.red : Brand.green),
-            ]),
+            Builder(
+              builder: (_) {
+                final (c, l, a) = supplierBalance(s['balance']);
+                return StatGrid([
+                  StatBox('قيمة المشتريات كاملة', money(s['purchases']), icon: Icons.shopping_cart_rounded, color: Brand.teal),
+                  StatBox('المدفوع للمورد', money(s['paid']), icon: Icons.payments_rounded, color: Brand.blue),
+                  StatBox(l, a, icon: Icons.account_balance_wallet_rounded, color: c),
+                ]);
+              },
+            ),
             if ((s['phone'] ?? '').toString().isNotEmpty || (s['contact_name'] ?? '').toString().isNotEmpty)
               SectionCard(
                 child: Column(
@@ -231,7 +262,7 @@ class _SupplierScreenState extends State<SupplierScreen> with Loader {
                         for (final r in st)
                           Line(
                             r['title'].toString(),
-                            sub: '${Fmt.date(r['date'], time: false)} · الرصيد ${moneyShort(r['balance'])}',
+                            sub: '${Fmt.date(r['date'], time: false)} · الباقي للمورد ${moneyShort(r['balance'])}',
                             amount: n(r['debit']) > 0 ? '+${moneyShort(r['debit'])}' : '-${moneyShort(r['credit'])}',
                             amountColor: n(r['debit']) > 0 ? Brand.red : Brand.green,
                             onTap: r['kind'] == 'purchase'
@@ -335,6 +366,20 @@ class PurchasesScreen extends StatefulWidget {
 
 class _PurchasesScreenState extends State<PurchasesScreen> {
   String status = '', q = '';
+  final selected = <int>{}; // تحديد متعدد للحذف النهائي (المالك)
+
+  void _toggle(int id) => setState(() => selected.contains(id) ? selected.remove(id) : selected.add(id));
+
+  Future<void> _bulkDelete() async {
+    final ids = selected.toList();
+    if (!await confirm(context, 'حذف ${ids.length} فاتورة شراء نهائياً؟\nترجع الكميات والتكلفة وتنحذف دفعات المورد.', ok: 'حذف نهائي', danger: true) || !mounted) return;
+    final r = await Pos.run(context, Pos.post(context, 'purchases/bulk-delete', {'ids': ids}));
+    if (r == null || !mounted) return;
+    toast(r['message']?.toString() ?? 'تم الحذف');
+    setState(selected.clear);
+    ctl.refresh();
+  }
+
   late final ctl = PagedController((page) => Pos.get(context, 'purchases', {'status': status, 'q': q, 'supplier': widget.supplierId, 'page': page}), key: 'purchases');
 
   @override
@@ -351,7 +396,32 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('فواتير الشراء')),
+    appBar: AppBar(
+      title: Text(selected.isEmpty ? 'فواتير الشراء' : '${selected.length} محددة'),
+      actions: [
+        if (selected.isNotEmpty) IconButton(tooltip: 'إلغاء التحديد', onPressed: () => setState(selected.clear), icon: const Icon(Icons.close_rounded)),
+        if (context.watch<Session>().role == 'owner')
+          IconButton(
+            key: const Key('pu_select_all'),
+            tooltip: 'تحديد الكل',
+            onPressed: () => setState(() {
+              if (selected.length == ctl.items.length) {
+                selected.clear();
+              } else {
+                selected.addAll(ctl.items.map((p) => n(p['id']).toInt()));
+              }
+            }),
+            icon: const Icon(Icons.select_all_rounded),
+          ),
+        if (selected.isNotEmpty)
+          IconButton(
+            key: const Key('pu_bulk_delete'),
+            tooltip: 'حذف نهائي',
+            onPressed: _bulkDelete,
+            icon: const Icon(Icons.delete_forever_rounded, color: Brand.red),
+          ),
+      ],
+    ),
     floatingActionButton: FloatingActionButton.extended(
       key: const Key('new_purchase'),
       onPressed: () async {
@@ -387,13 +457,18 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
             emptyIcon: Icons.shopping_cart_outlined,
             itemBuilder: (context, p) => Card(
               margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              color: selected.contains(n(p['id']).toInt()) ? Brand.teal.withValues(alpha: .1) : null,
               child: ListTile(
                 key: Key('pu_${p['id']}'),
-                leading: IconBox(Icons.receipt_rounded, color: purchaseColor(p['status']?.toString())),
+                onLongPress: context.read<Session>().role == 'owner' ? () => _toggle(n(p['id']).toInt()) : null,
+                leading: selected.isNotEmpty
+                    ? Checkbox(value: selected.contains(n(p['id']).toInt()), onChanged: (_) => _toggle(n(p['id']).toInt()))
+                    : IconBox(Icons.receipt_rounded, color: purchaseColor(p['status']?.toString())),
                 title: Text('${p['number']} · ${p['supplier'] ?? 'بدون مورد'}'),
                 subtitle: Text('${p['status_label'] ?? purchaseStatuses[p['status']] ?? ''} · ${p['units']} قطعة · ${Fmt.date(p['purchase_date'] ?? p['created_at'], time: false)}'),
                 trailing: Text(money(p['total']), style: const TextStyle(fontWeight: FontWeight.w800)),
                 onTap: () async {
+                  if (selected.isNotEmpty) return _toggle(n(p['id']).toInt());
                   await push(context, PurchaseScreen(id: n(p['id']).toInt()));
                   ctl.refresh();
                 },
@@ -474,6 +549,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
                 'wa' => _whatsapp(),
                 'cancel' => _cancel(),
                 'delete' => _delete(),
+                'purge' => _purge(),
                 _ => null,
               },
               itemBuilder: (_) => [
@@ -486,6 +562,11 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
                   const PopupMenuItem(
                     value: 'delete',
                     child: Text('حذف المسودة', style: TextStyle(color: Brand.red)),
+                  ),
+                if (st != 'draft' && context.read<Session>().role == 'owner')
+                  const PopupMenuItem(
+                    value: 'purge',
+                    child: Text('حذف نهائي', style: TextStyle(color: Brand.red)),
                   ),
               ],
             ),
@@ -555,7 +636,6 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
                                 ),
                                 if (i['price'] != null) Text('سعر البيع ${money(i['price'])} · المخزون ${i['stock'] ?? '—'}', style: const TextStyle(fontSize: 12)),
                                 if ((i['barcode'] ?? '').toString().isNotEmpty) Text('باركود ${i['barcode']}', style: const TextStyle(fontSize: 11.5)),
-                                if (i['expiry_date'] != null) Text('ينتهي ${i['expiry_date']}', style: const TextStyle(fontSize: 12, color: Brand.amber)),
                                 for (final sn in (i['serials'] is List ? i['serials'] as List : const [])) Text('IMEI: $sn', textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 12)),
                               ],
                             ),
@@ -615,16 +695,21 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
     _apply(await Pos.run(context, Pos.post(context, 'purchases/${widget.id}/cancel', {})));
   }
 
+  /// حذف نهائي بأي حالة (المالك): يرجع المخزون والتكلفة ويحذف دفعات المورد
+  Future<void> _purge() async {
+    if (!await confirm(context, 'حذف فاتورة الشراء نهائياً؟\nترجع الكميات والتكلفة وتنحذف دفعات المورد. لا يمكن التراجع.', ok: 'حذف نهائي', danger: true) || !mounted) return;
+    if (await Pos.run(context, Pos.post(context, 'purchases/${widget.id}/purge', {})) != null && mounted) Navigator.pop(context);
+  }
+
   Future<void> _delete() async {
     if (!await confirm(context, 'حذف المسودة نهائياً؟', ok: 'حذف', danger: true) || !mounted) return;
     if (await Pos.run(context, Pos.delete(context, 'purchases/${widget.id}')) != null && mounted) Navigator.pop(context);
   }
 
-  /// الاستلام: دفعة اختيارية + الأرقام التسلسلية وتاريخ الانتهاء لكل سطر
+  /// الاستلام: دفعة اختيارية + الأرقام التسلسلية لكل سطر
   Future<void> _receive() async {
     final items = listOf(p['items']);
     final serials = {for (final i in items) n(i['id']).toInt(): TextEditingController(text: (i['serials'] is List ? (i['serials'] as List).join('\n') : ''))};
-    final expiry = <int, String?>{for (final i in items) n(i['id']).toInt(): i['expiry_date']?.toString()};
     final pay = TextEditingController();
     var method = 'cash';
     final ok = await sheet<bool>(
@@ -639,18 +724,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               title: Text('${i['name']} × ${i['qty']}', style: const TextStyle(fontSize: 14)),
-              children: [
-                Field(serials[n(i['id']).toInt()]!, 'IMEI / الأرقام التسلسلية (رقم في كل سطر)', lines: 3, hint: i['track_serial'] == true ? 'مطلوب رقم لكل قطعة' : 'اختياري'),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.event_busy_rounded),
-                  title: Text('تاريخ الانتهاء: ${expiry[n(i['id']).toInt()] ?? 'بدون'}'),
-                  onTap: () async {
-                    final d = await pickDate(c, expiry[n(i['id']).toInt()]);
-                    if (d != null) set(() => expiry[n(i['id']).toInt()] = d);
-                  },
-                ),
-              ],
+              children: [Field(serials[n(i['id']).toInt()]!, 'IMEI / الأرقام التسلسلية (رقم في كل سطر)', lines: 3, hint: i['track_serial'] == true ? 'مطلوب رقم لكل قطعة' : 'اختياري')],
             ),
           const Divider(),
           Field(pay, 'دفعة للمورد الآن (اختياري)', number: true),
@@ -662,12 +736,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
     );
     if (ok != true || !mounted) return;
     final lines = [
-      for (final i in items)
-        {
-          'id': n(i['id']).toInt(),
-          'serials': serials[n(i['id']).toInt()]!.text.split(RegExp(r'[\n,]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
-          'expiry_date': expiry[n(i['id']).toInt()],
-        },
+      for (final i in items) {'id': n(i['id']).toInt(), 'serials': serials[n(i['id']).toInt()]!.text.split(RegExp(r'[\n,]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList()},
     ];
     final amount = dbl(pay.text) ?? 0;
     _apply(await Pos.run(context, Pos.post(context, 'purchases/${widget.id}/receive', {'lines': lines, if (amount > 0) 'pay_amount': amount, if (amount > 0) 'pay_method': method})));

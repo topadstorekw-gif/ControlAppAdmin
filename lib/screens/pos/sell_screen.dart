@@ -1130,14 +1130,25 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
   final note = TextEditingController();
   final split = {'cash': TextEditingController(), 'knet': TextEditingController(), 'card': TextEditingController()};
 
+  // التوصيل مع «عند الاستلام»: رسوم على العميل تنضاف للإجمالي + أجرة المندوب عليك (للأرباح فقط، لا تظهر للعميل)
+  bool dlvOn = true;
+  final dlvFee = TextEditingController();
+  final dlvCost = TextEditingController();
+
   Cart get cart => widget.cart;
-  double get total => cart.total;
+  bool get dlv => where == 'cod' && dlvOn;
+  double get fee => dlv ? r3(dbl(dlvFee.text) ?? 0) : 0;
+  double get total => r3(cart.total + fee);
   bool get credit => mapOf(widget.boot['settings'])['credit'] != false;
 
   @override
   void initState() {
     super.initState();
     note.text = cart.note;
+    final d = mapOf(widget.boot['delivery'] ?? mapOf(widget.boot['settings'])['delivery']);
+    String s3(dynamic v) => v == null ? '' : moneyShort(v).replaceAll(',', '');
+    dlvFee.text = s3(d['fee'] ?? 0);
+    dlvCost.text = s3(d['cost']);
   }
 
   double r3(double v) => (v * 1000).roundToDouble() / 1000;
@@ -1180,7 +1191,15 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     }
     setState(() => busy = true);
     cart.note = note.text.trim();
-    final body = {...cart.payload(), 'payments': _payments(), 'client_ref': cart.ref, 'lang': lang, if (!paid) 'unpaid': true, if (where == 'cod') 'cod': true};
+    final body = {
+      ...cart.payload(),
+      'payments': _payments(),
+      'client_ref': cart.ref,
+      'lang': lang,
+      if (!paid) 'unpaid': true,
+      if (where == 'cod') 'cod': true,
+      if (dlv) 'delivery': {'enabled': true, 'fee': fee, 'cost': r3(dbl(dlvCost.text) ?? 0)},
+    };
     try {
       Map<String, dynamic> r;
       try {
@@ -1205,6 +1224,74 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     }
   }
 
+  /// 🛵 توصيل مع مندوب: الرسوم على العميل + أجرة المندوب عليك + الصافي
+  Widget _deliveryBox() {
+    final net = r3(fee - (dbl(dlvCost.text) ?? 0));
+    return Padding(
+      key: const Key('dlv_box'),
+      padding: const EdgeInsets.only(top: 10),
+      child: Material(
+        color: Brand.teal.withValues(alpha: .07),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: Brand.teal.withValues(alpha: .25)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SwitchListTile(
+                key: const Key('dlv_on'),
+                contentPadding: EdgeInsets.zero,
+                value: dlvOn,
+                onChanged: (v) => setState(() => dlvOn = v),
+                title: const Text('🛵 توصيل مع مندوب', style: TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: const Text('رسوم التوصيل تنضاف على الفاتورة'),
+              ),
+              if (dlvOn) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('dlv_fee'),
+                        controller: dlvFee,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(labelText: 'رسوم التوصيل على العميل', helperText: 'تظهر في الفاتورة', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        key: const Key('dlv_cost'),
+                        controller: dlvCost,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(labelText: 'أجرة المندوب عليك', helperText: 'لا تظهر للعميل', isDense: true),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Expanded(child: Text('صافي التوصيل لك')),
+                    Text(
+                      '${net < 0 ? '−' : ''}${money(net.abs())}',
+                      key: const Key('dlv_net'),
+                      style: TextStyle(fontWeight: FontWeight.w900, color: net < 0 ? Brand.red : Brand.green),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ten = tendered.text.trim().isEmpty ? total : (dbl(tendered.text) ?? 0);
@@ -1226,7 +1313,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
               decoration: BoxDecoration(gradient: Brand.header, borderRadius: BorderRadius.circular(18)),
               child: Column(
                 children: [
-                  const Text('المطلوب', style: TextStyle(color: Brand.navy)),
+                  Text(fee > 0 ? 'المطلوب (منها توصيل ${money(fee)})' : 'المطلوب', style: const TextStyle(color: Brand.navy)),
                   Text(
                     money(total),
                     key: const Key('checkout_total'),
@@ -1244,6 +1331,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
               value: where,
               onChanged: (v) => setState(() => where = v),
             ),
+            if (where == 'cod') _deliveryBox(),
             const SizedBox(height: 10),
             const Text('حالة الدفع', style: TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),

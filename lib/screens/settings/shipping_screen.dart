@@ -37,8 +37,8 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
 
   Map<String, dynamic> _payload() {
     final kw = Map<String, dynamic>.from(sh['kw'] as Map);
-    for (final k in ['express_price', 'standard_price', 'free_over']) {
-      kw[k] = numOf(c('kw.$k', kw[k])) ?? (k == 'free_over' ? null : 0);
+    for (final k in ['express_price', 'standard_price', 'free_over', 'min_order', 'courier_cost']) {
+      kw[k] = numOf(c('kw.$k', kw[k])) ?? (const ['free_over', 'min_order', 'courier_cost'].contains(k) ? null : 0);
     }
     kw['express_eta'] = c('kw.express_eta', kw['express_eta']).text;
     kw['standard_eta'] = c('kw.standard_eta', kw['standard_eta']).text;
@@ -52,6 +52,9 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
         'per_kg': numOf(c('$code.per_kg', cur['per_kg'])) ?? 0,
         'eta': c('$code.eta', cur['eta']).text,
         'free_over': numOf(c('$code.free_over', cur['free_over'])),
+        'min_order': numOf(c('$code.min_order', cur['min_order'])),
+        // أجرة شركة الشحن عليك لكل طلب (لا تظهر للعميل، تنخصم من الأرباح؛ فارغة = غير محسوبة)
+        'carrier_cost': numOf(c('$code.carrier_cost', cur['carrier_cost'])),
       };
     }
     return {'default_weight_kg': numOf(c('default_weight_kg', sh['default_weight_kg'])) ?? 0.5, 'kw': kw, 'countries': countries};
@@ -145,6 +148,16 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
                       num('default_weight_kg', sh['default_weight_kg'], ar ? 'الوزن الافتراضي (كجم)' : 'Default weight (kg)'),
                     ],
                   ),
+                  Row(
+                    children: [
+                      num('kw.courier_cost', kw['courier_cost'], ar ? '🛵 أجرة المندوب عليك لكل طلب' : 'Courier cost per order'),
+                      num('kw.min_order', kw['min_order'], ar ? 'الحد الأدنى للطلب' : 'Minimum order'),
+                    ],
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(ar ? 'الأجرة لا تظهر للعميل، وتنخصم من الأرباح.' : 'Not shown to customers; deducted from profit.', style: const TextStyle(fontSize: 12)),
+                  ),
                 ],
               ),
             ),
@@ -167,6 +180,12 @@ class _ShippingScreenState extends State<ShippingScreen> with Loader {
                       children: [
                         Row(children: [num('$code.first_kg', cdata['first_kg'], ar ? 'أول كجم' : 'First kg'), num('$code.per_kg', cdata['per_kg'], ar ? 'كل كجم إضافي' : 'Per extra kg')]),
                         Row(children: [txt('$code.eta', cdata['eta'], ar ? 'المدة' : 'ETA'), num('$code.free_over', cdata['free_over'], ar ? 'مجاني فوق' : 'Free over')]),
+                        Row(
+                          children: [
+                            num('$code.carrier_cost', cdata['carrier_cost'], ar ? '🚚 أجرة شركة الشحن عليك' : 'Carrier cost'),
+                            num('$code.min_order', cdata['min_order'], ar ? 'الحد الأدنى للطلب' : 'Minimum order'),
+                          ],
+                        ),
                       ],
                     ),
                   );

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/nav.dart';
+import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import 'pos_core.dart';
@@ -19,6 +21,7 @@ class PosCustomersScreen extends StatefulWidget {
 class _PosCustomersScreenState extends State<PosCustomersScreen> {
   String q = '';
   bool due = false;
+  final selected = <int>{}; // تحديد متعدد للحذف (المالك)
   late final ctl = PagedController((page) => Pos.get(context, 'customers', {'q': q, 'page': page, if (due) 'due': 1}), key: 'customers');
 
   @override
@@ -33,9 +36,46 @@ class _PosCustomersScreenState extends State<PosCustomersScreen> {
     super.dispose();
   }
 
+  Future<void> _bulkDelete() async {
+    final ids = selected.toList();
+    if (!await confirm(context, 'حذف ${ids.length} عميل؟\nالفواتير تبقى باسمهم ورقمهم.', ok: 'حذف', danger: true) || !mounted) return;
+    final r = await Pos.run(context, Pos.post(context, 'customers/bulk-delete', {'ids': ids}));
+    if (r == null || !mounted) return;
+    toast(r['message']?.toString() ?? 'تم الحذف');
+    setState(selected.clear);
+    ctl.refresh();
+  }
+
+  void _toggle(int id) => setState(() => selected.contains(id) ? selected.remove(id) : selected.add(id));
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('عملاء المحل')),
+    appBar: AppBar(
+      title: Text(selected.isEmpty ? 'عملاء المحل' : '${selected.length} محدد'),
+      actions: [
+        if (selected.isNotEmpty) IconButton(tooltip: 'إلغاء التحديد', onPressed: () => setState(selected.clear), icon: const Icon(Icons.close_rounded)),
+        if (context.watch<Session>().role == 'owner')
+          IconButton(
+            key: const Key('pc_select_all'),
+            tooltip: 'تحديد الكل',
+            onPressed: () => setState(() {
+              if (selected.length == ctl.items.length) {
+                selected.clear();
+              } else {
+                selected.addAll(ctl.items.map((c) => n(c['id']).toInt()));
+              }
+            }),
+            icon: const Icon(Icons.select_all_rounded),
+          ),
+        if (selected.isNotEmpty)
+          IconButton(
+            key: const Key('pc_bulk_delete'),
+            tooltip: 'حذف',
+            onPressed: _bulkDelete,
+            icon: const Icon(Icons.delete_outline_rounded, color: Brand.red),
+          ),
+      ],
+    ),
     floatingActionButton: FloatingActionButton.extended(
       key: const Key('add_pos_customer'),
       onPressed: () async {
@@ -100,15 +140,19 @@ class _PosCustomersScreenState extends State<PosCustomersScreen> {
                   : null,
               itemBuilder: (context, c) => Card(
                 margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                color: selected.contains(n(c['id']).toInt()) ? Brand.teal.withValues(alpha: .1) : null,
                 child: ListTile(
                   key: Key('pc_${c['id']}'),
-                  leading: CircleAvatar(
-                    backgroundColor: Brand.teal.withValues(alpha: .15),
-                    child: Text(
-                      (c['name'] ?? '?').toString().characters.firstOrNull ?? '?',
-                      style: const TextStyle(color: Brand.teal, fontWeight: FontWeight.w800),
-                    ),
-                  ),
+                  onLongPress: context.read<Session>().role == 'owner' ? () => _toggle(n(c['id']).toInt()) : null,
+                  leading: selected.isNotEmpty
+                      ? Checkbox(value: selected.contains(n(c['id']).toInt()), onChanged: (_) => _toggle(n(c['id']).toInt()))
+                      : CircleAvatar(
+                          backgroundColor: Brand.teal.withValues(alpha: .15),
+                          child: Text(
+                            (c['name'] ?? '?').toString().characters.firstOrNull ?? '?',
+                            style: const TextStyle(color: Brand.teal, fontWeight: FontWeight.w800),
+                          ),
+                        ),
                   title: Text((c['name'] ?? '').toString().isEmpty ? c['phone'].toString() : c['name'].toString()),
                   subtitle: Text('${c['phone']} · ${c['count'] ?? 0} فاتورة · ${money(c['spent'])}'),
                   trailing: n(c['due']) > 0
@@ -118,6 +162,7 @@ class _PosCustomersScreenState extends State<PosCustomersScreen> {
                         )
                       : null,
                   onTap: () async {
+                    if (selected.isNotEmpty) return _toggle(n(c['id']).toInt());
                     await push(context, PosCustomerScreen(id: n(c['id']).toInt()));
                     ctl.refresh();
                   },
@@ -244,6 +289,17 @@ class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
               },
               icon: const Icon(Icons.edit_rounded),
             ),
+          // حذف ملف العميل (المالك) — الفواتير تبقى باسمه ورقمه
+          if (data != null && context.watch<Session>().role == 'owner')
+            IconButton(
+              key: const Key('pc_delete'),
+              tooltip: 'حذف العميل',
+              onPressed: () async {
+                if (!await confirm(context, 'حذف هذا العميل؟\nالفواتير تبقى باسمه ورقمه.', ok: 'حذف', danger: true) || !context.mounted) return;
+                if (await Pos.run(context, Pos.delete(context, 'customers/${widget.id}')) != null && context.mounted) Navigator.pop(context);
+              },
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
         ],
       ),
       body: body((d) {
@@ -333,11 +389,24 @@ class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
     final paidNow = dbl(amount.text) ?? 0;
     final before = n(c['due']);
     final phone = c['phone']?.toString(), name = c['name']?.toString();
-    if (await Pos.run(context, Pos.post(context, 'customers/${widget.id}/pay', {'method': method, 'amount': paidNow})) == null || !mounted) return;
+    final r = await Pos.run(context, Pos.post(context, 'customers/${widget.id}/pay', {'method': method, 'amount': paidNow}));
+    if (r == null || !mounted) return;
     reload();
-    // سداد كامل الآجل: رسالة «تم الدفع، شكراً لك»
-    final left = before - paidNow;
-    await paidThanksSheet(context, phone: phone, name: name, amount: paidNow, fullyPaid: left <= 0.0005, left: left < 0 ? 0 : left);
+    // بعد التحصيل: رسالة «تم استلام المبلغ، شكراً لك» من المتجر (مع فواتير التحصيل أو بدونها)
+    final left = r['due_left'] != null ? n(r['due_left']) : before - paidNow;
+    final ids = [for (final x in (r['sale_ids'] is List ? r['sale_ids'] as List : const [])) n(x).toInt()];
+    if ((phone ?? '').isEmpty) return;
+    await paidThanksSheet(
+      context,
+      path: 'customers/${widget.id}/thanks',
+      name: name,
+      amount: paidNow,
+      askPhone: false,
+      canAttach: ids.isNotEmpty,
+      saleIds: ids,
+      fullyPaid: left <= 0.0005,
+      left: left < 0 ? 0 : left,
+    );
   }
 
   Future<void> _remind() async {

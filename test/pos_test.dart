@@ -7,7 +7,6 @@ import 'package:control_app_admin/screens/pos/pos_core.dart';
 import 'package:control_app_admin/screens/pos/pos_customers_screen.dart';
 import 'package:control_app_admin/screens/pos/pos_hub_screen.dart';
 import 'package:control_app_admin/screens/pos/purchases_screen.dart';
-import 'package:control_app_admin/screens/pos/reports_screen.dart';
 import 'package:control_app_admin/screens/pos/sales_screen.dart';
 import 'package:control_app_admin/screens/pos/sell_screen.dart';
 import 'package:control_app_admin/screens/pos/stock_screen.dart';
@@ -650,43 +649,6 @@ void main() {
     expect(b['status'], 'due');
     expect(b['repeat'], 'monthly');
     expect(b['account_id'], isNull);
-  });
-
-  testWidgets('التقارير: اليوم والأرباح', (t) async {
-    await phone(t);
-    final env = TestEnv(role: 'owner');
-    env.server
-      ..on(
-        'GET',
-        '$base/reports/today',
-        (_) => {
-          'today': {
-            'revenue': 120,
-            'net_profit': 30,
-            'orders': 6,
-            'average': 20,
-            'pos': {'revenue': 100, 'count': 5},
-            'online': {'revenue': 20, 'count': 1},
-          },
-          'yesterday': {'revenue': 100, 'net_profit': 20},
-          'hours': List.filled(24, 0),
-          'top': [],
-          'recent': [],
-          'methods': [],
-          'receivables': 15,
-          'low_stock': 2,
-        },
-      )
-      ..on('GET', '$base/reports/profit', (_) => {'revenue': 500, 'cogs': 300, 'gross_profit': 200, 'margin': 40, 'fees': 5, 'expenses': 50, 'net_profit': 145, 'pos': {}, 'online': {}, 'days': []});
-    await t.pumpWidget(env.wrap(const ReportsScreen()));
-    await t.pumpAndSettle();
-    expect(find.text('120.000 د.ك'), findsOneWidget);
-    expect(find.textContaining('+20% عن أمس'), findsOneWidget);
-    await t.tap(find.text('الأرباح'));
-    await t.pumpAndSettle();
-    expect(find.byKey(const Key('net_profit')), findsOneWidget);
-    expect(find.text('145.000 د.ك'), findsOneWidget);
-    expect(env.server.calls('GET', '$base/reports/profit').single.url.queryParameters['from'], isNotEmpty);
   });
 
   testWidgets('IMEI: البحث والحذف للمالك', (t) async {
