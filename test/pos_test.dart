@@ -352,6 +352,53 @@ void main() {
     expect(find.text('تغيير'), findsOneWidget);
   });
 
+  testWidgets('شاشة البيع: أيقونة الباركود تفتح الكاميرا، وتعديل عنوان العميل المختار', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    sellRoutes(env);
+    sellScanner = (_) async => '111222';
+    addTearDown(() => sellScanner = null);
+    var saved = <String, dynamic>{'id': 9, 'phone': '96550001111', 'name': 'أحمد', 'email': null, 'address': null, 'notes': null};
+    env.server
+      ..on('GET', '$base/sell/lookup', (r) => {'product': r.url.queryParameters['code'] == '111222' ? product(1) : null})
+      ..on(
+        'GET',
+        '$base/customers',
+        (_) => {
+          'customers': [saved],
+          'total': 1,
+          'page': 1,
+          'pages': 1,
+        },
+      )
+      ..on('GET', '$base/customers/9', (_) => {'customer': saved})
+      ..on('POST', '$base/customers', (req) {
+        saved = {...saved, 'address': env.server.bodyOf(req)['address']};
+        return {'message': 'تم حفظ العميل.', 'customer': saved};
+      });
+    await t.pumpWidget(env.wrap(const SellScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('sell_scan')));
+    await t.pumpAndSettle();
+    expect(env.server.calls('GET', '$base/sell/lookup').single.url.queryParameters['code'], '111222');
+    await t.tap(find.byKey(const Key('open_cart')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('customer_card')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('cust_phone')), '50001111');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('cust_9')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('cust_edit')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('pc_phone_ro')), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'العنوان'), 'السالمية ق2 ش5');
+    await tap(t, find.byKey(const Key('pc_save')));
+    expect(env.server.bodyOf(env.server.calls('POST', '$base/customers').single)['address'], 'السالمية ق2 ش5');
+    expect(find.text('السالمية ق2 ش5'), findsOneWidget);
+  });
+
   testWidgets('تعليق الفاتورة ثم استرجاعها من المعلّقة', (t) async {
     await phone(t);
     final env = TestEnv(role: 'owner');

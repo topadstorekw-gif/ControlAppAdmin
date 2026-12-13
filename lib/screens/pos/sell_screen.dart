@@ -9,6 +9,8 @@ import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import 'pos_core.dart';
+import 'pos_customers_screen.dart';
+import 'scan_screen.dart';
 import 'sales_screen.dart';
 
 /// سطر في فاتورة البيع
@@ -297,7 +299,15 @@ class _SellScreenState extends State<SellScreen> {
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
                 hintText: 'ابحث بالاسم أو اكتب الباركود ثم إدخال',
-                suffixIcon: IconButton(icon: const Icon(Icons.qr_code_scanner_rounded), tooltip: 'إدخال الكود', onPressed: () => _scan(search.text)),
+                suffixIcon: IconButton(
+                  key: const Key('sell_scan'),
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  tooltip: 'مسح الباركود بالكاميرا',
+                  onPressed: () async {
+                    final code = await (sellScanner ?? (c) => scanCode(c))(context);
+                    if (code != null && mounted) await _scan(code);
+                  },
+                ),
               ),
             ),
           ),
@@ -652,6 +662,28 @@ class CartScreen extends StatelessWidget {
   }
 }
 
+/// للاختبارات: بديل ماسح الكاميرا في شاشة البيع
+@visibleForTesting
+Future<String?> Function(BuildContext context)? sellScanner;
+
+/// تعديل بيانات عميل الفاتورة (الاسم، البريد، العنوان للتوصيل، ملاحظات) ← POST customers، ثم تحديث العميل في السلة
+Future<bool> editCartCustomer(BuildContext context, Cart cart) async {
+  final c = cart.customer;
+  if (c == null) return false;
+  var full = c;
+  if (c['id'] != null) {
+    try {
+      full = {...c, ...mapOf((await Pos.get(context, 'customers/${c['id']}'))['customer'])};
+    } on ApiException catch (_) {}
+    if (!context.mounted) return false;
+  }
+  final r = await editPosCustomer(context, full);
+  if (r == null || r.isEmpty) return false;
+  cart.customer = {'id': r['id'] ?? c['id'], 'phone': r['phone'] ?? c['phone'], 'name': r['name'], 'address': r['address']};
+  cart.changed();
+  return true;
+}
+
 class _CustomerCard extends StatelessWidget {
   const _CustomerCard({required this.cart});
 
@@ -699,6 +731,14 @@ class _CustomerCard extends StatelessWidget {
                           ],
                         ),
                 ),
+                if (c != null)
+                  IconButton(
+                    key: const Key('cust_edit'),
+                    tooltip: 'تعديل بيانات العميل',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => editCartCustomer(context, cart),
+                    icon: Icon(Icons.edit_rounded, color: color, size: 20),
+                  ),
                 Text(
                   c == null ? '' : 'تغيير',
                   style: TextStyle(color: color, fontWeight: FontWeight.w700),
@@ -1417,7 +1457,23 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
               title: Text(
                 cart.customer == null ? (paid ? 'إضافة عميل (لإرسال الفاتورة على واتساب)' : 'اختيار العميل (مطلوب لغير المدفوعة)') : '${cart.customer!['name'] ?? ''} ${cart.customer!['phone']}',
               ),
-              trailing: Text(cart.customer == null ? '' : 'تغيير', style: TextStyle(color: cs.primary)),
+              subtitle: (cart.customer?['address'] ?? '').toString().isEmpty ? null : Text('📍 ${cart.customer!['address']}', style: const TextStyle(fontSize: 12.5)),
+              trailing: cart.customer == null
+                  ? null
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          key: const Key('co_cust_edit'),
+                          tooltip: 'تعديل بيانات العميل',
+                          onPressed: () async {
+                            if (await editCartCustomer(context, cart)) setState(() {});
+                          },
+                          icon: Icon(Icons.edit_rounded, color: cs.primary, size: 20),
+                        ),
+                        Text('تغيير', style: TextStyle(color: cs.primary)),
+                      ],
+                    ),
               onTap: () async {
                 final r = await customerSheet(context, cart.customer);
                 if (r == null) return;
