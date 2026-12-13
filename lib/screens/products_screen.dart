@@ -11,7 +11,6 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'catalog/product_images.dart';
 import 'home_shell.dart';
-import 'pos/pos_core.dart';
 import 'pos/reports_screen.dart';
 import 'pos/scan_screen.dart';
 
@@ -43,12 +42,45 @@ class _ProductsScreenState extends State<ProductsScreen> {
         'q': q,
         if (filter == 'low' || filter == 'out') 'stock': filter,
         if (filter == 'visible' || filter == 'hidden') 'status': filter,
-        if (filter == 'has_cost' || filter == 'no_cost' || filter == 'hidden_dash') 'filter': filter,
+        if (filter == 'has_cost' || filter == 'no_cost') 'filter': filter,
         'brand': ?brand?['id'],
       }),
       key: 'products',
     );
     _loadBrands();
+    _showHidden();
+  }
+
+  /// المالك: لا يوجد منتج مخفي من قائمة اللوحة. المنتجات التي عليها in_dashboard=false (عدا الأجهزة المستعملة، لها صفحتها)
+  /// تُعاد للقائمة تلقائياً ← POST systempos/products/{id}/flags {in_dashboard: true}. بدون صلاحية/نقطة بيع: لا شيء.
+  Future<void> _showHidden() async {
+    final api = apiOf(context);
+    try {
+      final rows = <Map<String, dynamic>>[];
+      for (var page = 1, pages = 1; page <= pages && page <= 20; page++) {
+        final r = await api.get('admin/products', {'filter': 'hidden_dash', 'page': page});
+        pages = (r['pages'] as num? ?? 1).toInt();
+        rows.addAll(((r['products'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).where((p) => p['in_dashboard'] == false));
+      }
+      if (rows.isEmpty) return;
+      final used = await api.get('admin/systempos/used', {'status': 'all'});
+      final usedIds = ((used['devices'] ?? []) as List).map((d) => (d as Map)['id']).toSet();
+      var n = 0;
+      for (final p in rows.where((p) => !usedIds.contains(p['id']))) {
+        try {
+          await api.post('admin/systempos/products/${p['id']}/flags', {'in_dashboard': true});
+          n++;
+        } on ApiException {
+          //
+        }
+      }
+      if (n > 0 && mounted) {
+        ctl.refresh();
+        _loadBrands();
+      }
+    } on ApiException {
+      // لا صلاحية أو نقطة البيع غير مفعّلة
+    }
   }
 
   Future<void> _loadBrands() async {
@@ -72,6 +104,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _brandSheet() async {
+    if (brands.isEmpty) await _loadBrands();
+    if (!mounted) return;
+    if (brands.isEmpty) {
+      toast('تعذّر تحميل العلامات التجارية، حاول مرة ثانية.', error: true);
+      return;
+    }
     var search = '';
     final picked = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -206,14 +244,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ('hidden', context.tr('hidden'), null),
               if (seesCost) ('has_cost', context.l.isAr ? 'فيها تكلفة' : 'Has cost', null),
               if (seesCost) ('no_cost', context.l.isAr ? 'بدون تكلفة' : 'No cost', null),
-              ('hidden_dash', context.l.isAr ? 'مخفي من اللوحة' : 'Hidden from list', null),
             ],
             onChanged: (v) {
               setState(() => filter = v);
               ctl.refresh();
             },
           ),
-          if (brands.isNotEmpty) _brandBar(),
+          _brandBar(),
           ListenableBuilder(
             listenable: ctl,
             builder: (context, _) {
@@ -227,22 +264,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('${ctl.meta['total']} ${context.tr('products')}', style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12.5)),
-                    // منتجات العلامة المخفية من قائمة اللوحة (in_dashboard=false) لا يرجعها الخادم إلا بالبحث أو بفلتر hidden_dash
-                    if (brand != null && filter == '' && q.isEmpty && ((brand!['products'] as num? ?? 0) - (ctl.meta['total'] as num? ?? 0)) > 0)
-                      InkWell(
-                        key: const Key('brand_hidden'),
-                        onTap: () {
-                          setState(() => filter = 'hidden_dash');
-                          ctl.refresh();
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            '👁️ ${(brand!['products'] as num) - (ctl.meta['total'] as num)} ${ar ? 'منتج من هذه العلامة مخفي من القائمة — اضغط لعرضه' : 'hidden from list — tap to show'}',
-                            style: const TextStyle(color: Brand.teal, fontWeight: FontWeight.w700, fontSize: 12.5),
-                          ),
-                        ),
-                      ),
                     // رأس المال: الكمية المتوفرة × التكلفة لكل المنتجات المطابقة للبحث/الفلتر (كل الصفحات) — للمالك والمدير
                     if (cap is Map)
                       Container(
@@ -380,7 +401,6 @@ class _ProductTile extends StatelessWidget {
                       children: [
                         StatusChip(stockStatus, label: '${context.tr('stock')}: $stock', dense: true),
                         if (p['is_visible'] != true) StatusChip('refunded', label: context.tr('hidden'), dense: true),
-                        if (p['in_dashboard'] == false) StatusChip('pending', label: context.l.isAr ? 'مخفي من اللوحة' : 'Hidden from list', dense: true),
                         if ((p['sku'] ?? '').toString().isNotEmpty) Text(p['sku'].toString(), style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
                       ],
                     ),
@@ -798,20 +818,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
                             if (r != null) setState(() => data!['is_visible'] = v);
                           },
                   ),
-                  if (p.containsKey('in_dashboard'))
-                    SwitchListTile.adaptive(
-                      key: const Key('pd_in_dashboard'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(ar ? 'يظهر في قائمة المنتجات' : 'Show in products list'),
-                      subtitle: Text(ar ? 'إذا أُطفئ لا يظهر إلا بالبحث أو فلتر «مخفي من اللوحة»' : 'When off, only found by search', style: const TextStyle(fontSize: 12)),
-                      value: p['in_dashboard'] != false,
-                      onChanged: !s.can('products_edit')
-                          ? null
-                          : (v) async {
-                              final r = await Pos.run(context, Pos.post(context, 'products/${widget.productId}/flags', {'in_dashboard': v}));
-                              if (r != null && mounted) setState(() => data!['in_dashboard'] = v);
-                            },
-                    ),
                   KV(context.tr('sku'), (p['sku'] ?? '—').toString()),
                   KV(context.tr('weight'), (p['weight_kg'] ?? '—').toString()),
                   KV(context.tr('featured'), p['is_featured'] == true ? '✓' : '—'),
@@ -1076,14 +1082,6 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     value: p['is_featured'] == true,
                     onChanged: (v) => setState(() => p['is_featured'] = v),
                   ),
-                  if (p.containsKey('in_dashboard'))
-                    SwitchListTile.adaptive(
-                      key: const Key('pe_in_dashboard'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(ar ? 'يظهر في قائمة المنتجات' : 'Show in products list'),
-                      value: p['in_dashboard'] != false,
-                      onChanged: (v) => setState(() => p['in_dashboard'] = v),
-                    ),
                 ],
               ),
             ),
