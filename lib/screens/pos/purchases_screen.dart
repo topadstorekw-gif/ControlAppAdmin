@@ -12,6 +12,7 @@ import '../../widgets/common.dart';
 import 'pos_core.dart';
 import 'purchase_browse.dart';
 import 'purchase_files.dart';
+import 'scan_screen.dart';
 
 const supplierMethods = {'cash': 'كاش', 'knet': 'كي نت', 'bank': 'تحويل بنكي', 'other': 'أخرى'};
 
@@ -789,6 +790,10 @@ class PurchaseEditor extends StatefulWidget {
   State<PurchaseEditor> createState() => _PurchaseEditorState();
 }
 
+/// للاختبارات: بديل ماسح الكاميرا
+@visibleForTesting
+Future<String?> Function(BuildContext context)? skuScanner;
+
 class _PurchaseEditorState extends State<PurchaseEditor> {
   List<Map<String, dynamic>> suppliers = [];
   int? supplier;
@@ -1257,7 +1262,19 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
           controller: ctl,
           autofocus: true,
           textDirection: TextDirection.ltr,
-          decoration: const InputDecoration(hintText: 'مثال: RM12-512-SZ', helperText: 'أحرف إنجليزية وأرقام و . _ - فقط'),
+          decoration: InputDecoration(
+            hintText: 'مثال: RM12-512-SZ',
+            helperText: 'أحرف إنجليزية وأرقام و . _ - فقط',
+            suffixIcon: IconButton(
+              key: const Key('sku_scan'),
+              tooltip: 'مسح بالكاميرا',
+              icon: const Icon(Icons.qr_code_scanner_rounded, color: Brand.teal),
+              onPressed: () async {
+                final code = await (skuScanner ?? scanCode)(c);
+                if (code != null && code.isNotEmpty) ctl.text = code;
+              },
+            ),
+          ),
           onSubmitted: (x) => Navigator.pop(c, x),
         ),
         actions: [

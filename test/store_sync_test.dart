@@ -418,7 +418,7 @@ void main() {
     expect(find.byKey(const Key('pl_cost_2')), findsNothing);
   });
 
-  testWidgets('فاتورة شراء: تعديل SKU من بطاقة المنتج', (t) async {
+  testWidgets('فاتورة شراء: تعديل SKU من بطاقة المنتج بمسح الكاميرا', (t) async {
     await phone(t);
     final env = TestEnv(role: 'owner');
     env.server
@@ -449,7 +449,10 @@ void main() {
     await t.tap(find.byKey(const Key('pu_res_1')));
     await t.pumpAndSettle();
     await tap(t, find.byKey(const Key('pl_sku_1')));
-    await t.enterText(find.byKey(const Key('sku_field')), 'RM12-512');
+    skuScanner = (_) async => 'RM12-512';
+    addTearDown(() => skuScanner = null);
+    await t.tap(find.byKey(const Key('sku_scan')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('sku_save')));
     await t.pumpAndSettle();
     final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/10/quick').single);

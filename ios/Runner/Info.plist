@@ -30,7 +30,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>لتصوير فاتورة المورد وإرفاقها في فاتورة الشراء.</string>
+	<string>لتصوير فاتورة المورد ومسح باركود/SKU المنتجات.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>لاختيار صورة فاتورة المورد وإرفاقها في فاتورة الشراء.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
