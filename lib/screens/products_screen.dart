@@ -29,6 +29,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
   late final PagedController ctl;
   int _seen = 0;
 
+  /// فلتر العلامة التجارية (brand= في admin/products)
+  Map<String, dynamic>? brand;
+  List<Map<String, dynamic>> brands = [];
+
   @override
   void initState() {
     super.initState();
@@ -39,8 +43,119 @@ class _ProductsScreenState extends State<ProductsScreen> {
         if (filter == 'low' || filter == 'out') 'stock': filter,
         if (filter == 'visible' || filter == 'hidden') 'status': filter,
         if (filter == 'has_cost' || filter == 'no_cost') 'filter': filter,
+        'brand': ?brand?['id'],
       }),
       key: 'products',
+    );
+    _loadBrands();
+  }
+
+  Future<void> _loadBrands() async {
+    try {
+      final r = await apiOf(context).get('admin/brands');
+      if (!mounted) return;
+      setState(() {
+        brands = ((r['brands'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).where((b) => (b['products'] as num? ?? 0) > 0).toList()
+          ..sort((a, b) => (b['products'] as num? ?? 0).compareTo(a['products'] as num? ?? 0));
+      });
+    } on ApiException {
+      // بدون صلاحية العلامات: لا يظهر الفلتر
+    }
+  }
+
+  static String brandName(Map b) => (b['name_ar'] ?? '').toString().trim().isNotEmpty ? b['name_ar'].toString() : (b['name'] ?? '').toString();
+
+  void _setBrand(Map<String, dynamic>? b) {
+    setState(() => brand = b);
+    ctl.refresh();
+  }
+
+  Future<void> _brandSheet() async {
+    var search = '';
+    final picked = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) {
+          final n = NumInput.norm(search).toLowerCase();
+          final list = brands.where((b) => n.isEmpty || '${b['name']} ${b['name_ar']}'.toLowerCase().contains(n)).toList();
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: .7,
+            maxChildSize: .92,
+            builder: (c, scroll) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: TextField(
+                    key: const Key('brand_search'),
+                    decoration: const InputDecoration(hintText: 'ابحث عن علامة تجارية', prefixIcon: Icon(Icons.search_rounded), isDense: true),
+                    onChanged: (v) => set(() => search = v),
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    controller: scroll,
+                    children: [
+                      ListTile(
+                        key: const Key('brand_all'),
+                        leading: const Icon(Icons.apps_rounded),
+                        title: const Text('كل العلامات'),
+                        trailing: brand == null ? const Icon(Icons.check_circle_rounded, color: Brand.green) : null,
+                        onTap: () => Navigator.pop(c, <String, dynamic>{}),
+                      ),
+                      for (final b in list)
+                        ListTile(
+                          key: Key('brand_pick_${b['id']}'),
+                          leading: NetImage(b['logo']?.toString(), size: 40, radius: 8),
+                          title: Text(brandName(b), style: const TextStyle(fontWeight: FontWeight.w600)),
+                          subtitle: Text('${b['products'] ?? 0} منتج'),
+                          trailing: brand?['id'] == b['id'] ? const Icon(Icons.check_circle_rounded, color: Brand.green) : null,
+                          onTap: () => Navigator.pop(c, b),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _setBrand(picked.isEmpty ? null : picked);
+  }
+
+  /// صف العلامات: زر يفتح القائمة كاملة مع البحث + أكثر العلامات منتجات للاختيار السريع
+  Widget _brandBar() {
+    final cs = Theme.of(context).colorScheme;
+    final sel = brand;
+    final quick = [?sel, ...brands.where((b) => b['id'] != sel?['id']).take(12)];
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        key: const Key('brand_bar'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        children: [
+          ActionChip(key: const Key('brand_filter'), avatar: const Icon(Icons.sell_rounded, size: 18), label: Text(sel == null ? 'كل العلامات ▾' : 'العلامة ▾'), onPressed: _brandSheet),
+          const SizedBox(width: 6),
+          for (final b in quick) ...[
+            FilterChip(
+              key: Key('brand_${b['id']}'),
+              selected: sel?['id'] == b['id'],
+              showCheckmark: false,
+              avatar: (b['logo'] ?? '').toString().isEmpty ? null : NetImage(b['logo'].toString(), size: 22, radius: 4),
+              label: Text(sel?['id'] == b['id'] ? '${brandName(b)}  ✕' : brandName(b)),
+              selectedColor: cs.secondaryContainer,
+              onSelected: (_) => _setBrand(sel?['id'] == b['id'] ? null : b),
+            ),
+            const SizedBox(width: 6),
+          ],
+        ],
+      ),
     );
   }
 
@@ -96,6 +211,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ctl.refresh();
             },
           ),
+          if (brands.isNotEmpty) _brandBar(),
           ListenableBuilder(
             listenable: ctl,
             builder: (context, _) {

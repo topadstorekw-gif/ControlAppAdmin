@@ -86,6 +86,8 @@
     (`MediaLibraryScreen(select)`: GET admin/media?folder=). قبل الرفع `pickMediaFolder` متصفّح مجلدات (من all_folders: ضغطة = دخول، مسار للرجوع، «مجلد جديد هنا» ← POST admin/media/folders
     {name, parent_id = المجلد الحالي}، «ارفع هنا» يختار الحالي)، والمجلد الأخير يُتذكّر؛ ومكتبة الوسائط فيها «مجلد جديد هنا» (`media_new_folder`). الرفع POST admin/media (multipart file + folder_id + alt = اسم المنتج) ← {url, thumb, media_id, alt}؛ الأولى رئيسية،
     ضغطة ← «اجعلها الرئيسية»/إزالة، سحب مطوّل لإعادة الترتيب، حد 20. `ApiClient.upload(..., fields:)`. `ProductImagesEditor.debugPicker` للاختبارات.
+  - المنتجات: فلتر العلامة التجارية (`brand_bar` تحت فلاتر الحالة): زر «كل العلامات ▾» (`brand_filter`) يفتح قائمة بالبحث والشعار وعدد المنتجات،
+    + شرائح سريعة لأكثر 12 علامة منتجات (ضغطة ثانية تلغي) ← `brand=` في admin/products (يعمل مع البحث والفلاتر الأخرى وبطاقة رأس المال).
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)

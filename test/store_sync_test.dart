@@ -728,4 +728,36 @@ void main() {
       {'url': '/storage/media/101.jpg', 'media_id': 101, 'alt': 'شاحن'},
     ]);
   });
+  testWidgets('المنتجات: فلتر العلامة التجارية (سريع + قائمة بالبحث)', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '/api/mobile/admin/brands',
+        (_) => {
+          'brands': [
+            {'id': 1, 'name': 'Sony', 'name_ar': 'سوني', 'products': 3},
+            {'id': 2, 'name': 'Anker', 'name_ar': '', 'products': 7},
+            {'id': 3, 'name': 'Empty', 'name_ar': 'فارغة', 'products': 0},
+          ],
+        },
+      )
+      ..on('GET', '/api/mobile/admin/products', (_) => {'products': [], 'page': 1, 'pages': 1, 'total': 0});
+    await t.pumpWidget(env.wrap(const ProductsScreen()));
+    await t.pumpAndSettle();
+    // الأكثر منتجات أولاً، والعلامة بدون منتجات لا تظهر
+    expect(find.byKey(const Key('brand_3')), findsNothing);
+    expect(t.getTopLeft(find.byKey(const Key('brand_2'))).dx, greaterThan(t.getTopLeft(find.byKey(const Key('brand_1'))).dx)); // RTL
+    await tap(t, find.byKey(const Key('brand_1')));
+    expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters['brand'], '1');
+    await tap(t, find.byKey(const Key('brand_1'))); // ضغطة ثانية = إلغاء
+    expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters.containsKey('brand'), isFalse);
+    await tap(t, find.byKey(const Key('brand_filter')));
+    await t.enterText(find.byKey(const Key('brand_search')), 'ank');
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('brand_pick_1')), findsNothing);
+    await tap(t, find.byKey(const Key('brand_pick_2')));
+    expect(env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters['brand'], '2');
+  });
 }
