@@ -1058,9 +1058,10 @@ void main() {
                 'name': 'منتج 1',
                 'qty': 2,
                 'unit_cost': 5,
-                'serials': ['111', '222'],
+                'serials': ['111', '222', '333'],
                 'serial_sales': {
                   '111': {'id': 12, 'number': 'S-12'},
+                  '333': {'order': true, 'id': 40, 'number': '1040'},
                 },
               },
             ],
@@ -1103,6 +1104,10 @@ void main() {
     expect(find.text('مباع ← فاتورة #S-12'), findsOneWidget);
     expect(find.byKey(const Key('pu_sn_222')), findsOneWidget);
     expect(find.text('في المخزون'), findsOneWidget);
+    // مباع في طلب أونلاين ← يفتح الطلب
+    expect(find.text('مباع ← طلب #1040'), findsOneWidget);
+    await tap(t, find.byKey(const Key('pu_sn_333')));
+    expect(find.byType(OrderDetailScreen), findsOneWidget);
   });
 
   testWidgets('البحث بالـ IMEI في المبيعات والمشتريات يظهر السطر المطابق', (t) async {

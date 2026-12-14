@@ -104,7 +104,7 @@
   - IMEI والضمان (متجر matjari 14 ديسمبر): المستعمل: ضمان (`used_warranty` + `used_wm_1/3/6/12` + `used_warranty_months`) ← `warranty` bool و`warranty_months` (1–120)،
     شارة «🛡️ ضمان» (`warrantyText`)، البحث بـ IMEI يشمل المباع (`match[]` + `sold_in{serial:{id,number}}` ← `used_match_<sn>` و`used_sale_<sn>` تفتح SaleDetailScreen).
     فاتورة الشراء: شارة `pl_imei_<vid>` ← حوار `imei_field`/`imei_scan`/`imei_save` (العدد ≤ الكمية) ← `items[].serials`؛ التفاصيل: حالة كل IMEI (`pu_sn_<sn>`:
-    مباع ← فاتورة / في المخزون / لم يُستلم من `serial_sales`). بحث المشتريات والمبيعات يقبل IMEI (زر مسح) ويعرض `hits` تحت الفاتورة (`sale_hit_*`).
+    مباع ← فاتورة (SaleDetailScreen) / مباع ← طلب (`order: true` ← OrderDetailScreen) / في المخزون / لم يُستلم من `serial_sales`). بحث المشتريات والمبيعات يقبل IMEI (زر مسح) ويعرض `hits` تحت الفاتورة (`sale_hit_*`).
     المنتجات: فلتر «بدون وصف بحث» (`seo=no_desc`) + شارة `no_desc_<id>`.
   - اختبارات: `test/store_sync_test.dart`.
 

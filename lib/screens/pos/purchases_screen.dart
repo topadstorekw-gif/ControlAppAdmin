@@ -9,6 +9,7 @@ import '../../core/nav.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../orders_screen.dart';
 import 'pos_core.dart';
 import 'purchase_browse.dart';
 import 'purchase_files.dart';
@@ -556,7 +557,10 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
   Widget _serialRow(String sn, Object? sale, String? st) {
     final id = sale is Map ? (sale['id'] as num?)?.toInt() : null;
     final c = id != null ? Brand.red : (st == 'received' ? Brand.teal : Colors.grey);
-    final label = id != null ? 'مباع ← فاتورة #${(sale as Map)['number']}' : (st == 'received' ? 'في المخزون' : 'لم يُستلم');
+    // مباع في المحل ← {id, number}، أو في طلب أونلاين ← {order: true, id, number}
+    final order = sale is Map && sale['order'] == true;
+    final no = sale is Map ? sale['number'] : null;
+    final label = id != null ? (order ? 'مباع ← طلب #$no' : 'مباع ← فاتورة #$no') : (st == 'received' ? 'في المخزون' : 'لم يُستلم');
     return Padding(
       padding: const EdgeInsets.only(top: 3),
       child: Wrap(
@@ -571,7 +575,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
           ),
           InkWell(
             key: Key('pu_sn_$sn'),
-            onTap: id == null ? null : () => push(context, SaleDetailScreen(id: id)),
+            onTap: id == null ? null : () => push(context, order ? OrderDetailScreen(orderId: id) : SaleDetailScreen(id: id)),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(color: c.withValues(alpha: .12), borderRadius: BorderRadius.circular(6)),
