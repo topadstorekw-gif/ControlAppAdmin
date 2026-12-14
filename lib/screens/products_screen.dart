@@ -43,6 +43,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         if (filter == 'low' || filter == 'out') 'stock': filter,
         if (filter == 'visible' || filter == 'hidden') 'status': filter,
         if (filter == 'has_cost' || filter == 'no_cost') 'filter': filter,
+        if (filter == 'no_desc') 'seo': 'no_desc',
         'brand': ?brand?['id'],
       }),
       key: 'products',
@@ -245,6 +246,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ('hidden', context.tr('hidden'), null),
               if (seesCost) ('has_cost', context.l.isAr ? 'فيها تكلفة' : 'Has cost', null),
               if (seesCost) ('no_cost', context.l.isAr ? 'بدون تكلفة' : 'No cost', null),
+              ('no_desc', context.l.isAr ? 'بدون وصف بحث' : 'No SEO description', null),
             ],
             onChanged: (v) {
               setState(() => filter = v);
@@ -389,6 +391,16 @@ class _ProductTile extends StatelessWidget {
                         ],
                       ],
                     ),
+                    // بدون وصف مختصر ولا وصف جوجل (no_desc من الخادم)
+                    if (p['no_desc'] == true)
+                      Padding(
+                        key: Key('no_desc_${p['id']}'),
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          ar ? '⚠️ بدون وصف بحث' : '⚠️ No SEO description',
+                          style: const TextStyle(fontSize: 11.5, color: Brand.amber, fontWeight: FontWeight.w700),
+                        ),
+                      ),
                     // التكلفة تحت السعر (لمن يرى التكلفة)
                     if (p['cost'] != null)
                       Text(

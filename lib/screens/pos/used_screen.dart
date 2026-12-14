@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../catalog/product_images.dart';
 import 'pos_core.dart';
+import 'sales_screen.dart';
 import 'scan_screen.dart';
 
 /// الأجهزة المستعملة (systempos/used): مخفية من المتجر وتُباع من شاشة البيع. كل جهاز منتج بكمية وسيريالات وصورة اختيارية.
@@ -61,9 +62,15 @@ class _UsedDevicesScreenState extends State<UsedDevicesScreen> with Loader {
                   q = v.trim();
                   reload();
                 },
+                onChanged: (v) {
+                  if (v.isEmpty && q.isNotEmpty) {
+                    q = '';
+                    reload();
+                  }
+                },
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search_rounded),
-                  hintText: 'بحث بالاسم أو السيريال',
+                  hintText: 'بحث بالاسم أو IMEI / السيريال (حتى المباع)',
                   isDense: true,
                   suffixIcon: IconButton(
                     tooltip: 'مسح بالكاميرا',
@@ -88,10 +95,15 @@ class _UsedDevicesScreenState extends State<UsedDevicesScreen> with Loader {
                 reload();
               },
             ),
+            if (q.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Text('نتائج «$q» في كل الأجهزة (المتوفرة والمباعة)', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+              ),
             if (list.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 40),
-                child: EmptyView(icon: Icons.phone_android_rounded, text: 'لا توجد أجهزة مستعملة'),
+              Padding(
+                padding: const EdgeInsets.only(top: 40),
+                child: EmptyView(icon: Icons.phone_android_rounded, text: q.isEmpty ? 'لا توجد أجهزة مستعملة' : 'ما لقيت جهاز بهذا الرقم'),
               ),
             for (final x in list) _card(x),
           ],
@@ -129,6 +141,9 @@ class _UsedDevicesScreenState extends State<UsedDevicesScreen> with Loader {
     final sold = (x['sold'] as List?) ?? [];
     final avail = (x['available'] as List?) ?? [];
     final stock = n(x['stock']).toInt();
+    final soldIn = mapOf(x['sold_in']);
+    final match = ((x['match'] as List?) ?? []).map((e) => e.toString()).toList();
+    final wm = n(x['warranty_months']).toInt();
     return Card(
       key: Key('used_${x['id']}'),
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -153,6 +168,7 @@ class _UsedDevicesScreenState extends State<UsedDevicesScreen> with Loader {
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                     ),
                     const SizedBox(height: 2),
+                    if (wm > 0) Padding(padding: const EdgeInsets.only(bottom: 2), child: _sn('🛡️ ضمان ${warrantyText(wm)}', Brand.purple)),
                     Text(
                       [if ((x['ram'] ?? '').toString().isNotEmpty) 'رام ${x['ram']}', 'الكمية $stock', if (x['cost'] != null) 'الشراء ${moneyShort(x['cost'])}', x['date'] ?? ''].join(' · '),
                       style: TextStyle(fontSize: 12, color: cs.outline),
@@ -164,11 +180,43 @@ class _UsedDevicesScreenState extends State<UsedDevicesScreen> with Loader {
                         runSpacing: 4,
                         children: [
                           for (final sn in avail.take(4)) _sn(sn.toString(), Brand.teal),
-                          for (final sn in sold.take(3)) _sn('$sn ✓ مباع', Brand.red),
+                          for (final sn in sold.take(3)) _soldChip(sn.toString(), soldIn[sn.toString()]),
                           if (avail.length > 4) _sn('+${avail.length - 4}', cs.outline),
                         ],
                       ),
                     ],
+                    // نتيجة البحث بالـ IMEI: الرقم وحالته (متوفر / مباع ← فاتورة البيع)
+                    for (final sn in match)
+                      Container(
+                        key: Key('used_match_$sn'),
+                        margin: const EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        decoration: BoxDecoration(color: Brand.amber.withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.search_rounded, size: 16),
+                                const SizedBox(width: 4),
+                                Text(
+                                  sn,
+                                  textDirection: TextDirection.ltr,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                                ),
+                              ],
+                            ),
+                            soldIn[sn] is Map
+                                ? _soldChip(sn, soldIn[sn], label: 'مباع ← فاتورة #${(soldIn[sn] as Map)['number']}')
+                                : sold.contains(sn)
+                                ? _sn('مباع', Brand.red)
+                                : _sn('متوفر بالمخزون', Brand.teal),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -196,6 +244,18 @@ class _UsedDevicesScreenState extends State<UsedDevicesScreen> with Loader {
           ),
         ),
       ),
+    );
+  }
+
+  /// سيريال مباع: ضغطة تفتح فاتورة البيع
+  Widget _soldChip(String sn, Object? sale, {String? label}) {
+    final id = sale is Map ? (sale['id'] as num?)?.toInt() : null;
+    final chip = _sn(label ?? '$sn ✓ مباع', Brand.red);
+    if (id == null) return chip;
+    return InkWell(
+      key: Key('used_sale_$sn'),
+      onTap: () => push(context, SaleDetailScreen(id: id)),
+      child: chip,
     );
   }
 
@@ -232,6 +292,8 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
   late final price = TextEditingController(text: d?['price'] == null ? '' : '${d!['price']}');
   late final qty = TextEditingController(text: '${d?['stock'] ?? 1}');
   late final serials = TextEditingController(text: ((d?['serials'] as List?) ?? []).join('\n'));
+  late bool warranty = n(d?['warranty_months']) > 0;
+  late final months = TextEditingController(text: n(d?['warranty_months']) > 0 ? '${d!['warranty_months']}' : '');
   int? mediaId;
   String? preview; // رابط الصورة المختارة/المرفوعة
   bool removeImage = false, busy = false, uploading = false;
@@ -290,6 +352,9 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
       'price': dbl(price.text) ?? price.text.trim(),
       'qty': int.tryParse(NumInput.norm(qty.text.trim())) ?? qty.text.trim(),
       'serials': serials.text.trim(),
+      // الضمان: مطفي = لا يظهر في الفاتورة (IMEI يظهر دائماً)، مع التشغيل المدة بالأشهر إلزامية
+      'warranty': warranty,
+      if (warranty) 'warranty_months': int.tryParse(NumInput.norm(months.text.trim())) ?? months.text.trim(),
       'media_id': ?mediaId,
       if (removeImage && mediaId == null) 'remove_image': true,
     };
@@ -401,6 +466,8 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
               ),
             ),
           ),
+          _warrantyBox(),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(color: Brand.amber.withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
@@ -409,6 +476,59 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
           const SizedBox(height: 16),
           BusyButton(key: const Key('used_save'), label: 'حفظ', icon: Icons.check_rounded, onPressed: busy || uploading ? null : _save),
         ],
+      ),
+    );
+  }
+
+  /// الضمان: تشغيل/إيقاف + المدة بالأشهر (اختيارات سريعة) — يظهر في الفاتورة مع بدايته ونهايته
+  Widget _warrantyBox() {
+    final cs = Theme.of(context).colorScheme;
+    final m = int.tryParse(NumInput.norm(months.text.trim())) ?? 0;
+    return Material(
+      key: const Key('used_warranty_box'),
+      color: warranty ? Brand.purple.withValues(alpha: .07) : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: warranty ? Brand.purple.withValues(alpha: .4) : cs.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SwitchListTile.adaptive(
+              key: const Key('used_warranty'),
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(Icons.verified_user_rounded, color: warranty ? Brand.purple : cs.outline),
+              title: const Text('ضمان', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(warranty ? 'يظهر في الفاتورة مع بدايته ونهايته' : 'بدون ضمان — الفاتورة فيها IMEI فقط', style: const TextStyle(fontSize: 12)),
+              value: warranty,
+              onChanged: (v) => setState(() {
+                warranty = v;
+                if (v && months.text.trim().isEmpty) months.text = '3';
+              }),
+            ),
+            if (warranty) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final x in [1, 3, 6, 12])
+                    ChoiceChip(key: Key('used_wm_$x'), label: Text(warrantyText(x)), selected: m == x, showCheckmark: false, onSelected: (_) => setState(() => months.text = '$x')),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('used_warranty_months'),
+                controller: months,
+                keyboardType: TextInputType.number,
+                inputFormatters: numFmt(TextInputType.number),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(labelText: 'مدة الضمان بالأشهر', suffixText: 'شهر', isDense: true, errorText: err('warranty_months')),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -424,3 +544,13 @@ class _UsedDeviceEditorState extends State<UsedDeviceEditor> {
     ),
   );
 }
+
+/// مدة الضمان بالعربي: شهر / شهرين / 3 أشهر / سنة / 18 شهر
+String warrantyText(int m) => switch (m) {
+  1 => 'شهر',
+  2 => 'شهرين',
+  12 => 'سنة',
+  24 => 'سنتين',
+  >= 3 && <= 10 => '$m أشهر',
+  _ => '$m شهر',
+};

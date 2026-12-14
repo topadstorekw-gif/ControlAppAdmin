@@ -7,6 +7,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import 'pos_core.dart';
+import 'scan_screen.dart';
 
 /// فواتير المحل: فلاتر (الكل، مدفوعة، مستحقة، عند الاستلام، ملغاة)، ربح كل فاتورة، تحديد/تحديد الكل بالمجموع
 class SalesScreen extends StatefulWidget {
@@ -137,7 +138,8 @@ class _SalesScreenState extends State<SalesScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: SearchField(
-                hint: 'رقم الفاتورة، العميل، الجوال',
+                hint: 'رقم الفاتورة، العميل، الجوال أو IMEI',
+                onScan: () => scanCode(context, title: 'امسح IMEI / السيريال'),
                 onChanged: (v) {
                   q = v;
                   ctl.refresh();
@@ -232,6 +234,19 @@ class _SaleTile extends StatelessWidget {
                     Text([s['customer'], s['phone']].where((e) => e != null && e.toString().isNotEmpty).join(' · ').ifEmpty('بدون عميل'), style: TextStyle(color: cs.outline, fontSize: 12.5)),
                     if (items.isNotEmpty) Text(items, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
                     Text('${Fmt.date(s['at'])} · ${s['who'] ?? ''}', style: TextStyle(color: cs.outline, fontSize: 11.5)),
+                    for (final h in listOf(s['hits']).take(3))
+                      Container(
+                        key: Key('sale_hit_${s['id']}_${h['serial'] ?? h['name']}'),
+                        margin: const EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: Brand.teal.withValues(alpha: .1), borderRadius: BorderRadius.circular(8)),
+                        child: Text(
+                          h['serial'] != null ? '🔎 IMEI ${h['serial']}${h['name'] != null ? ' — ${h['name']}' : ''}' : '🔎 ${h['name']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Brand.teal),
+                        ),
+                      ),
                   ],
                 ),
               ),

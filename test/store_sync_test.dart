@@ -591,7 +591,7 @@ void main() {
     await tap(t, find.byKey(const Key('used_scan')));
     await tap(t, find.byKey(const Key('used_save')));
     final b = env.server.bodyOf(env.server.calls('POST', '$base/used').single);
-    expect(b, {'name': 'سامسونج S22', 'ram': '', 'cost': 90.0, 'price': 120.0, 'qty': 1, 'serials': '356789012345678', 'media_id': 77});
+    expect(b, {'name': 'سامسونج S22', 'ram': '', 'cost': 90.0, 'price': 120.0, 'qty': 1, 'serials': '356789012345678', 'media_id': 77, 'warranty': false});
     expect(find.byKey(const Key('used_add')), findsOneWidget);
   });
 
@@ -963,5 +963,231 @@ void main() {
     expect(env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/9').single)['images'], [
       {'url': '/m/31.jpg', 'media_id': 31, 'alt': 'سماعة'},
     ]);
+  });
+
+  testWidgets('المستعمل: الضمان بالأشهر + البحث بالـ IMEI يظهر المباع وفاتورته', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '$base/used', (r) {
+        final q = r.url.queryParameters['q'] ?? '';
+        return {
+          'devices': [
+            {
+              'id': 4,
+              'name': 'آيفون 13',
+              'serials': ['A1', '3567'],
+              'available': ['A1'],
+              'sold': ['3567'],
+              'sold_in': {
+                '3567': {'id': 12, 'number': 'S-12'},
+              },
+              if (q.isNotEmpty) 'match': ['3567'],
+              'warranty_months': 6,
+              'price': 150.0,
+              'cost': 120.0,
+              'stock': 1,
+            },
+          ],
+          'summary': {'count': 1},
+        };
+      })
+      ..on('GET', '$base/sales/12', (_) => {'sale': sale()})
+      ..on('POST', '$base/used', (_) => {'message': 'تم'});
+    await t.pumpWidget(env.wrap(const UsedDevicesScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('🛡️ ضمان 6 أشهر'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('used_search')), '3567');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    expect(env.server.requests.last.url.queryParameters['q'], '3567');
+    expect(find.byKey(const Key('used_match_3567')), findsOneWidget);
+    expect(find.text('مباع ← فاتورة #S-12'), findsOneWidget);
+    await tap(t, find.byKey(const Key('used_sale_3567')).last);
+    expect(env.server.calls('GET', '$base/sales/12'), isNotEmpty);
+    Navigator.of(t.element(find.byType(SaleDetailScreen))).pop();
+    await t.pumpAndSettle();
+    // إضافة جهاز بضمان 12 شهر
+    await tap(t, find.byKey(const Key('used_add')));
+    await t.enterText(find.byKey(const Key('used_name')), 'بكسل 8');
+    await t.enterText(find.byKey(const Key('used_price')), '80');
+    await tap(t, find.byKey(const Key('used_warranty')));
+    await tap(t, find.byKey(const Key('used_wm_12')));
+    await tap(t, find.byKey(const Key('used_save')));
+    final b = env.server.bodyOf(env.server.calls('POST', '$base/used').single);
+    expect(b['warranty'], true);
+    expect(b['warranty_months'], 12);
+    expect(warrantyText(1), 'شهر');
+    expect(warrantyText(24), 'سنتين');
+  });
+
+  testWidgets('فاتورة شراء: IMEI لكل منتج يُحفظ مع الفاتورة، وحالة كل سيريال في التفاصيل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '$base/suppliers', (_) => {'suppliers': []})
+      ..on(
+        'GET',
+        '$base/sell/products',
+        (_) => {
+          'products': [product(1, cost: 5)],
+          'total': 1,
+          'page': 1,
+          'pages': 1,
+        },
+      )
+      ..on(
+        'POST',
+        '$base/purchases',
+        (_) => {
+          'message': 'تم',
+          'purchase': {'id': 3},
+        },
+      )
+      ..on(
+        'GET',
+        '$base/purchases/3',
+        (_) => {
+          'purchase': {
+            'id': 3,
+            'number': 'PO-3',
+            'status': 'received',
+            'total': 10,
+            'items': [
+              {
+                'name': 'منتج 1',
+                'qty': 2,
+                'unit_cost': 5,
+                'serials': ['111', '222'],
+                'serial_sales': {
+                  '111': {'id': 12, 'number': 'S-12'},
+                },
+              },
+            ],
+          },
+        },
+      );
+    await t.pumpWidget(env.wrap(const PurchaseEditor()));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('pu_search')), 'منتج');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('pu_res_1')));
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('pl_imei_1')));
+    await t.enterText(find.byKey(const Key('imei_field')), '111\n222');
+    await t.pumpAndSettle();
+    // الكمية 1 والأرقام 2 ← الحفظ معطّل
+    expect(t.widget<FilledButton>(find.byKey(const Key('imei_save'))).onPressed, isNull);
+    await t.enterText(find.byKey(const Key('imei_field')), '111');
+    await t.pumpAndSettle();
+    skuScanner = (_) async => '222';
+    addTearDown(() => skuScanner = null);
+    await t.tap(find.byKey(const Key('imei_scan')));
+    await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(find.byKey(const Key('imei_save'))).onPressed, isNull);
+    await tap(t, find.text('إلغاء'));
+    await tap(t, find.byKey(const Key('pl_plus_1')));
+    await tap(t, find.byKey(const Key('pl_imei_1')));
+    await t.enterText(find.byKey(const Key('imei_field')), '111\n٢٢٢');
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('imei_save')));
+    expect(find.text('IMEI 2/2'), findsOneWidget);
+    await t.scrollUntilVisible(find.byKey(const Key('pu_save_receive')), 300, scrollable: find.byType(Scrollable).first);
+    await tap(t, find.byKey(const Key('pu_save_receive')));
+    final b = env.server.bodyOf(env.server.calls('POST', '$base/purchases').single);
+    expect((b['items'] as List).single['serials'], ['111', '222']);
+    // التفاصيل: 111 مباع ← فاتورة، 222 في المخزون
+    await t.pumpWidget(env.wrap(const PurchaseScreen(id: 3)));
+    await t.pumpAndSettle();
+    expect(find.text('مباع ← فاتورة #S-12'), findsOneWidget);
+    expect(find.byKey(const Key('pu_sn_222')), findsOneWidget);
+    expect(find.text('في المخزون'), findsOneWidget);
+  });
+
+  testWidgets('البحث بالـ IMEI في المبيعات والمشتريات يظهر السطر المطابق', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '$base/sales',
+        (r) => {
+          'sales': [
+            {
+              'id': 7,
+              'number': 'S-7',
+              'total': 100,
+              'due': 0,
+              if ((r.url.queryParameters['q'] ?? '').isNotEmpty)
+                'hits': [
+                  {'serial': '3567', 'name': 'آيفون 13'},
+                ],
+            },
+          ],
+          'page': 1,
+          'pages': 1,
+        },
+      )
+      ..on(
+        'GET',
+        '$base/purchases',
+        (r) => {
+          'purchases': [
+            {
+              'id': 3,
+              'number': 'PO-3',
+              'status': 'received',
+              'units': 2,
+              'total': 10,
+              'hits': [
+                {'serial': '3567', 'name': 'آيفون 13'},
+                {'name': 'شاحن', 'qty': 2},
+              ],
+            },
+          ],
+          'page': 1,
+          'pages': 1,
+        },
+      );
+    await t.pumpWidget(env.wrap(const SalesScreen()));
+    await t.pumpAndSettle();
+    expect(find.textContaining('IMEI 3567'), findsNothing);
+    await t.enterText(find.byType(TextField).first, '3567');
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle();
+    expect(env.server.requests.last.url.queryParameters['q'], '3567');
+    expect(find.text('🔎 IMEI 3567 — آيفون 13'), findsOneWidget);
+    await t.pumpWidget(env.wrap(const PurchasesScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('🔎 IMEI 3567 — آيفون 13'), findsOneWidget);
+    expect(find.text('🔎 شاحن × 2'), findsOneWidget);
+  });
+
+  testWidgets('المنتجات: فلتر «بدون وصف بحث» (seo=no_desc) والشارة', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '/api/mobile/admin/products',
+      (r) => {
+        'products': [
+          {'id': 1, 'name': 'سماعة', 'price': 10, 'stock': 3, 'low_stock': 1, 'is_visible': true, 'no_desc': true},
+          {'id': 2, 'name': 'شاحن', 'price': 5, 'stock': 3, 'low_stock': 1, 'is_visible': true, 'no_desc': false},
+        ],
+        'page': 1,
+        'pages': 1,
+        'total': 2,
+      },
+    );
+    await t.pumpWidget(env.wrap(const ProductsScreen()));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('no_desc_1')), findsOneWidget);
+    expect(find.byKey(const Key('no_desc_2')), findsNothing);
+    t.widget<FilterChips>(find.byKey(const Key('product_filter'))).onChanged('no_desc');
+    await t.pumpAndSettle();
+    final q = env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters;
+    expect(q['seo'], 'no_desc');
+    expect(q['filter'], isNull);
   });
 }

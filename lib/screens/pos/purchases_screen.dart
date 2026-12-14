@@ -12,6 +12,7 @@ import '../../widgets/common.dart';
 import 'pos_core.dart';
 import 'purchase_browse.dart';
 import 'purchase_files.dart';
+import 'sales_screen.dart';
 import 'scan_screen.dart';
 
 const supplierMethods = {'cash': 'كاش', 'knet': 'كي نت', 'bank': 'تحويل بنكي', 'other': 'أخرى'};
@@ -439,7 +440,8 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: SearchField(
-            hint: 'رقم الفاتورة أو المورد',
+            hint: 'رقم الفاتورة، المورد، المنتج أو IMEI',
+            onScan: () => scanCode(context, title: 'امسح IMEI / السيريال'),
             onChanged: (v) {
               q = v;
               ctl.refresh();
@@ -468,7 +470,23 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
                     ? Checkbox(value: selected.contains(n(p['id']).toInt()), onChanged: (_) => _toggle(n(p['id']).toInt()))
                     : IconBox(Icons.receipt_rounded, color: purchaseColor(p['status']?.toString())),
                 title: Text('${p['number']} · ${p['supplier'] ?? 'بدون مورد'}'),
-                subtitle: Text('${p['status_label'] ?? purchaseStatuses[p['status']] ?? ''} · ${p['units']} قطعة · ${Fmt.date(p['purchase_date'] ?? p['created_at'], time: false)}'),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${p['status_label'] ?? purchaseStatuses[p['status']] ?? ''} · ${p['units']} قطعة · ${Fmt.date(p['purchase_date'] ?? p['created_at'], time: false)}'),
+                    // نتائج البحث داخل الفاتورة: IMEI مطابق أو منتج مطابق
+                    for (final h in listOf(p['hits']))
+                      Container(
+                        margin: const EdgeInsets.only(top: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: Brand.amber.withValues(alpha: .14), borderRadius: BorderRadius.circular(6)),
+                        child: Text(
+                          h['serial'] != null ? '🔎 IMEI ${h['serial']} — ${h['name']}' : '🔎 ${h['name']} × ${h['qty']}',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                  ],
+                ),
                 trailing: Text(money(p['total']), style: const TextStyle(fontWeight: FontWeight.w800)),
                 onTap: () async {
                   if (selected.isNotEmpty) return _toggle(n(p['id']).toInt());
@@ -532,6 +550,40 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
         ),
       );
     }
+  }
+
+  /// IMEI/السيريال في الفاتورة وحالته: مباع ← فاتورة البيع (ضغطة تفتحها) / في المخزون (بعد الاستلام)
+  Widget _serialRow(String sn, Object? sale, String? st) {
+    final id = sale is Map ? (sale['id'] as num?)?.toInt() : null;
+    final c = id != null ? Brand.red : (st == 'received' ? Brand.teal : Colors.grey);
+    final label = id != null ? 'مباع ← فاتورة #${(sale as Map)['number']}' : (st == 'received' ? 'في المخزون' : 'لم يُستلم');
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'IMEI: $sn',
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          InkWell(
+            key: Key('pu_sn_$sn'),
+            onTap: id == null ? null : () => push(context, SaleDetailScreen(id: id)),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: c.withValues(alpha: .12), borderRadius: BorderRadius.circular(6)),
+              child: Text(
+                label,
+                style: TextStyle(fontSize: 11, color: c, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -639,7 +691,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
                                 ),
                                 if (i['price'] != null) Text('سعر البيع ${money(i['price'])} · المخزون ${i['stock'] ?? '—'}', style: const TextStyle(fontSize: 12)),
                                 if ((i['barcode'] ?? '').toString().isNotEmpty) Text('باركود ${i['barcode']}', style: const TextStyle(fontSize: 11.5)),
-                                for (final sn in (i['serials'] is List ? i['serials'] as List : const [])) Text('IMEI: $sn', textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 12)),
+                                for (final sn in (i['serials'] is List ? i['serials'] as List : const [])) _serialRow(sn.toString(), mapOf(i['serial_sales'])[sn.toString()], st),
                               ],
                             ),
                           ),
@@ -761,13 +813,17 @@ class _PurchaseScreenState extends State<PurchaseScreen> with Loader {
 
 /// سطر في محرر فاتورة الشراء
 class _PLine {
-  _PLine(this.p, {int qty = 1, double? cost, double? price})
-    : qty = TextEditingController(text: '$qty'),
+  _PLine(this.p, {int qty = 1, double? cost, double? price, List<String>? serials})
+    : serials = serials ?? [],
+      qty = TextEditingController(text: '$qty'),
       cost = TextEditingController(text: cost == null ? '' : _s(cost)),
       price = TextEditingController(text: price == null ? '' : _s(price));
 
   final Map<String, dynamic> p;
   final TextEditingController qty, cost, price;
+
+  /// IMEI / السيريال لكل قطعة (اختياري، العدد ≤ الكمية)
+  List<String> serials;
 
   static String _s(double v) => v.toStringAsFixed(3).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
 
@@ -824,7 +880,15 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
       date = p['purchase_date']?.toString() ?? today();
       due = p['due_date']?.toString();
       for (final i in listOf(p['items'])) {
-        lines.add(_PLine({...i, 'price_now': i['price']}, qty: n(i['qty']).toInt(), cost: n(i['unit_cost']).toDouble(), price: i['price'] == null ? null : n(i['price']).toDouble()));
+        lines.add(
+          _PLine(
+            {...i, 'price_now': i['price']},
+            qty: n(i['qty']).toInt(),
+            cost: n(i['unit_cost']).toDouble(),
+            price: i['price'] == null ? null : n(i['price']).toDouble(),
+            serials: [for (final x in (i['serials'] is List ? i['serials'] as List : const [])) x.toString()],
+          ),
+        );
       }
       for (final e in listOf(p['extras'])) {
         extras.add((TextEditingController(text: e['label'].toString()), TextEditingController(text: '${e['amount']}')));
@@ -914,7 +978,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
           if (e.$1.text.trim().isNotEmpty) {'label': e.$1.text.trim(), 'amount': dbl(e.$2.text) ?? 0},
       ],
       'items': [
-        for (final l in lines) {'product_id': l.p['product_id'], 'variant_id': l.p['variant_id'], 'qty': l.q, 'unit_cost': l.c, 'price': ?l.pr},
+        for (final l in lines) {'product_id': l.p['product_id'], 'variant_id': l.p['variant_id'], 'qty': l.q, 'unit_cost': l.c, 'price': ?l.pr, if (l.serials.isNotEmpty) 'serials': l.serials},
       ],
       if (receive) 'receive': true,
     };
@@ -1149,6 +1213,19 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
                               ),
                             ),
                           ),
+                          InkWell(
+                            key: Key('pl_imei_$vid'),
+                            onTap: () => _editSerials(l),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(color: Brand.purple.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)),
+                              child: Text(
+                                l.serials.isEmpty ? '+ IMEI' : 'IMEI ${l.serials.length}/${l.q}',
+                                style: const TextStyle(fontSize: 11, color: Brand.purple, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ],
@@ -1247,6 +1324,60 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
         ),
       ),
     );
+  }
+
+  /// IMEI / السيريال لكل قطعة: سطر لكل رقم + مسح بالكاميرا (يُضاف سطر). العدد لا يزيد عن الكمية.
+  Future<void> _editSerials(_PLine l) async {
+    final c = TextEditingController(text: l.serials.join('\n'));
+    List<String> parse() => c.text.split(RegExp(r'[\n,،]+')).map((e) => NumInput.norm(e.trim())).where((e) => e.isNotEmpty).toSet().toList();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) {
+          final list = parse();
+          final over = list.length > l.q;
+          return AlertDialog(
+            title: Text('IMEI / السيريال — ${l.p['name']}', style: const TextStyle(fontSize: 16)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const Key('imei_field'),
+                  controller: c,
+                  minLines: 3,
+                  maxLines: 8,
+                  autofocus: true,
+                  textDirection: TextDirection.ltr,
+                  onChanged: (_) => set(() {}),
+                  decoration: InputDecoration(hintText: 'رقم في كل سطر', helperText: '${list.length} من ${l.q} قطعة', errorText: over ? 'عدد الأرقام أكبر من الكمية (${l.q})' : null),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('imei_scan'),
+                  onPressed: () async {
+                    final code = await (skuScanner ?? (cx) => scanCode(cx, title: 'امسح IMEI / السيريال'))(ctx);
+                    if (code == null || code.trim().isEmpty) return;
+                    final cur = parse();
+                    if (cur.contains(code.trim())) {
+                      toast('الرقم موجود مسبقاً.', error: true);
+                      return;
+                    }
+                    set(() => c.text = [...cur, code.trim()].join('\n'));
+                  },
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  label: const Text('مسح بالكاميرا'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+              FilledButton(key: const Key('imei_save'), onPressed: over ? null : () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok == true && mounted) setState(() => l.serials = parse());
   }
 
   /// تعديل/إضافة SKU للمنتج ← PATCH admin/products/{id}/quick (بالسعر والكمية الحالية من GET admin/products/{id})
