@@ -12,7 +12,9 @@ class Fmt {
 
   static DateTime? parse(dynamic s) {
     if (s == null) return null;
-    final str = s.toString();
+    final str = s.toString().trim();
+    // تاريخ بدون وقت (مثل بداية/نهاية الكفالة 2026-12-14): يوم كما هو بدون تحويل منطقة زمنية
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(str)) return DateTime.tryParse(str);
     // تواريخ قاعدة البيانات بدون منطقة زمنية = UTC
     final d = DateTime.tryParse(str.contains('T') || str.endsWith('Z') ? str : '${str.replaceFirst(' ', 'T')}Z');
     return d?.toLocal();

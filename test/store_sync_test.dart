@@ -1,3 +1,4 @@
+import 'package:control_app_admin/core/format.dart';
 import 'package:control_app_admin/screens/catalog/brands_screen.dart';
 import 'package:control_app_admin/screens/catalog/product_images.dart';
 import 'package:control_app_admin/screens/orders_screen.dart';
@@ -1295,5 +1296,11 @@ void main() {
     expect(find.byKey(const Key('order_gone')), findsOneWidget);
     expect(find.text('هذا الطلب انحذف'), findsOneWidget);
     expect(find.byKey(const Key('change_status')), findsNothing);
+  });
+
+  test('التاريخ بدون وقت (الكفالة من/إلى) يظهر بدل «—»', () {
+    expect(Fmt.date('2026-12-14', ar: false, time: false), '2026/12/14');
+    expect(Fmt.date('2027-12-14', ar: false, time: false), '2027/12/14');
+    expect(Fmt.date(null), '—');
   });
 }
