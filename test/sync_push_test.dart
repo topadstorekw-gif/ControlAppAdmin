@@ -98,6 +98,11 @@ void main() {
       expect([t.tab, t.kind, t.id], [2, 'product', 3]);
       t = PushTarget.of({'type': 'review_new', 'review_id': '1'});
       expect(t.kind, 'reviews');
+      // بيعة/تنبيه من المحل ← صفحة الفاتورة
+      t = PushTarget.of({'type': 'pos_sale', 'sale_id': '77'});
+      expect([t.tab, t.kind, t.id], [0, 'sale', 77]);
+      t = PushTarget.of({'type': 'pos_alert', 'sale_id': 78, 'kind': 'discount'});
+      expect([t.kind, t.id], ['sale', 78]);
       t = PushTarget.of({'type': 'test'});
       expect([t.tab, t.kind], [0, null]);
     });

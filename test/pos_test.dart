@@ -577,7 +577,7 @@ void main() {
     expect(b['supplier_id'], 5);
     expect(b['receive'], true);
     expect(b['items'], [
-      {'product_id': 10, 'variant_id': 1, 'qty': 2, 'unit_cost': 13.0},
+      {'product_id': 10, 'qty': 2, 'unit_cost': 13.0},
     ]);
   });
 

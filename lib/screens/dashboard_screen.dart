@@ -13,6 +13,7 @@ import '../core/session.dart';
 import '../core/sync.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'pos/sales_screen.dart';
 import 'home_shell.dart';
 import 'orders_screen.dart';
 import 'pos/pos_hub_screen.dart';
@@ -308,7 +309,8 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
               children: [
                 for (final o in list)
                   ListTile(
-                    onTap: () => push(context, OrderDetailScreen(orderId: (o['id'] as num).toInt())),
+                    // فاتورة المحل (src=pos) تفتح صفحة الفاتورة، وطلب المتجر صفحة الطلب
+                    onTap: () => push(context, o['src'] == 'pos' ? SaleDetailScreen(id: (o['id'] as num).toInt()) : OrderDetailScreen(orderId: (o['id'] as num).toInt())),
                     leading: IconBox(Fmt.statusIcon(o['status'].toString()), color: Fmt.statusColor(o['status'].toString()), size: 40),
                     title: Text('#${o['number']} · ${o['customer'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text('${Fmt.countryFlag(o['country']?.toString())} ${Fmt.ago(o['created_at'], ar: context.l.isAr)}'),
@@ -605,12 +607,14 @@ class _SalesChart extends StatelessWidget {
   const _SalesChart({required this.series, required this.previous});
 
   final List<double> series; // [0] = اليوم
-  final List<double> previous; // [0] = أقدم يوم في الفترة السابقة
+  final List<double> previous; // [0] = آخر يوم في الفترة السابقة (مثل series)
 
   @override
   Widget build(BuildContext context) {
     if (series.isEmpty) return const SizedBox.shrink();
     final cur = series.reversed.toList();
+    // الخادم يرتّب الفترتين من الأحدث للأقدم ← نعكس الاثنتين حتى تتقابل الأيام
+    final previous = this.previous.reversed.toList();
     final cs = Theme.of(context).colorScheme;
     final maxY = [...cur, ...previous, 1.0].reduce(math.max) * 1.2;
     LineChartBarData line(List<double> v, Color c, {bool dashed = false}) => LineChartBarData(

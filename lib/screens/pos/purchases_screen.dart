@@ -982,7 +982,16 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
           if (e.$1.text.trim().isNotEmpty) {'label': e.$1.text.trim(), 'amount': dbl(e.$2.text) ?? 0},
       ],
       'items': [
-        for (final l in lines) {'product_id': l.p['product_id'], 'variant_id': l.p['variant_id'], 'qty': l.q, 'unit_cost': l.c, 'price': ?l.pr, if (l.serials.isNotEmpty) 'serials': l.serials},
+        // variant_id فقط للمنتج بخيارات (مقاس/لون): الخادم ما يحدّث «سعر البيع» إذا وصله variant_id
+        for (final l in lines)
+          {
+            'product_id': l.p['product_id'],
+            if ((l.p['variant'] ?? '').toString().isNotEmpty) 'variant_id': l.p['variant_id'],
+            'qty': l.q,
+            'unit_cost': l.c,
+            'price': ?l.pr,
+            if (l.serials.isNotEmpty) 'serials': l.serials,
+          },
       ],
       if (receive) 'receive': true,
     };

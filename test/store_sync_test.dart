@@ -1303,4 +1303,51 @@ void main() {
     expect(Fmt.date('2027-12-14', ar: false, time: false), '2027/12/14');
     expect(Fmt.date(null), '—');
   });
+
+  test('تقريب الإجمالي مثل الخادم (PosConfig::round)', () {
+    expect(posRound(12.345, const {}), 12.345);
+    expect(posRound(12.345, const {'step': 'none', 'mode': 'nearest'}), 12.345);
+    expect(posRound(12.345, const {'step': '0.1', 'mode': 'nearest'}), 12.3);
+    expect(posRound(12.36, const {'step': '0.1', 'mode': 'nearest'}), 12.4);
+    expect(posRound(12.39, const {'step': '0.1', 'mode': 'down'}), 12.3);
+    expect(posRound(12.75, const {'step': '0.5', 'mode': 'nearest'}), 13.0);
+    expect(posRound(12.3, const {'step': 1, 'mode': 'down'}), 12.0);
+  });
+
+  testWidgets('شاشة البيع: IMEI الممسوح يُقرأ من الكائن {serial} + التقريب في الإجمالي', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    sellScanner = (_) async => '3567';
+    addTearDown(() => sellScanner = null);
+    env.server
+      ..on('GET', '$base/sell/boot', (_) {
+        final b = sellBoot();
+        b['settings'] = {
+          ...(b['settings'] as Map),
+          'rounding': {'step': '0.1', 'mode': 'nearest'},
+        };
+        return b;
+      })
+      ..on('GET', '$base/sell/products', (_) => {'products': [], 'total': 0, 'page': 1, 'pages': 1})
+      ..on(
+        'GET',
+        '$base/sell/lookup',
+        (_) => {
+          'product': {
+            ...product(2, price: 1.26, serial: true),
+            'serial': {'id': 5, 'serial': '3567', 'status': 'in_stock'},
+          },
+        },
+      );
+    await t.pumpWidget(env.wrap(const SellScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('sell_scan')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('open_cart')));
+    await t.pumpAndSettle();
+    expect(find.text('IMEI/سيريال: 1/1'), findsOneWidget);
+    expect(find.textContaining('{id'), findsNothing);
+    expect(find.text('التقريب'), findsOneWidget);
+    expect(find.textContaining('1.300'), findsWidgets);
+  });
 }

@@ -41,6 +41,15 @@ class CartLine {
 }
 
 /// الفاتورة الحالية (مشتركة بين شاشة المنتجات والسلة)
+/// تقريب المبلغ: step = none | 0.005 | 0.01 | 0.05 | 0.1 | 0.25 | 0.5 | 1، mode = nearest | down
+double posRound(double amount, Map<String, dynamic> r) {
+  final step = r['step'] == null || r['step'] == 'none' ? 0.0 : (double.tryParse('${r['step']}') ?? 0.0);
+  if (step <= 0) return (amount * 1000).round() / 1000;
+  final x = amount / step;
+  final k = r['mode'] == 'down' ? (x + 1e-9).floorToDouble() : x.roundToDouble();
+  return ((k * step) * 1000).round() / 1000;
+}
+
 class Cart extends ChangeNotifier {
   List<CartLine> lines = [];
   Map<String, dynamic>? customer; // {phone, name, address}
@@ -56,9 +65,14 @@ class Cart extends ChangeNotifier {
     return 'app-${DateTime.now().millisecondsSinceEpoch}-${List.generate(8, (_) => r.nextInt(16).toRadixString(16)).join()}';
   }
 
+  /// تقريب الإجمالي من إعدادات نقطة البيع (sell/boot settings.rounding {step, mode}) — نفس PosConfig::round في الخادم
+  Map<String, dynamic> rounding = const {};
+
   int get count => lines.fold(0, (a, l) => a + l.qty);
   double get subtotal => lines.fold(0.0, (a, l) => a + l.total);
-  double get total => max(0, subtotal - discount);
+  double get preRound => max(0, subtotal - discount);
+  double get total => posRound(preRound, rounding);
+  double get roundingDiff => total - preRound;
   double get listTotal => lines.fold(0.0, (a, l) => a + l.listPrice * l.qty);
   bool get needsReason => discount > 0 || lines.any((l) => l.discounted);
   bool get canUndo => _history.isNotEmpty;
@@ -188,6 +202,7 @@ class _SellScreenState extends State<SellScreen> {
       final b = await Pos.get(context, 'sell/boot');
       if (!mounted) return;
       setState(() => boot = b);
+      cart.rounding = mapOf(mapOf(b['settings'])['rounding']);
       _load(reset: true);
     } on ApiException catch (e) {
       if (mounted) setState(() => bootError = e.message);
@@ -229,7 +244,9 @@ class _SellScreenState extends State<SellScreen> {
       final r = await Pos.get(context, 'sell/lookup', {'code': code});
       final p = r['product'];
       if (p is Map) {
-        cart.add(Map<String, dynamic>.from(p), serial: p['serial']?.toString());
+        // الخادم يرجع IMEI الممسوح ككائن {id, serial, status}
+        final sn = p['serial'] is Map ? (p['serial'] as Map)['serial'] : p['serial'];
+        cart.add(Map<String, dynamic>.from(p)..remove('serial'), serial: sn?.toString());
         search.clear();
         if (q.isNotEmpty) {
           q = '';
@@ -544,6 +561,7 @@ class CartScreen extends StatelessWidget {
                     KV('المجموع', money(cart.subtotal)),
                     if (cart.discount > 0) KV('خصم الفاتورة', '- ${money(cart.discount)}', valueColor: Brand.green),
                     if (cart.reason.isNotEmpty) KV('سبب الخصم', cart.reason),
+                    if (cart.roundingDiff.abs() > .0005) KV('التقريب', '${cart.roundingDiff > 0 ? '+' : '-'} ${money(cart.roundingDiff.abs())}'),
                     if (cart.listTotal - cart.total > .0005) KV('وفّر العميل', money(cart.listTotal - cart.total), valueColor: Brand.green),
                     const Divider(),
                     KV('الإجمالي', money(cart.total), bold: true),
@@ -1638,11 +1656,34 @@ Future<void> openHeld(BuildContext context, Cart cart) async {
   final r = await showModalBottomSheet<Map<String, dynamic>>(context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => const _HeldSheet());
   if (r == null || !context.mounted) return;
   if (cart.lines.isNotEmpty && !await confirm(context, 'الفاتورة الحالية فيها منتجات. استبدالها بالمعلّقة؟', ok: 'استبدال')) return;
+  // sales/held ما يرجع track_serial/المخزون/الصورة ← نجيب المنتج من sell/products بالاسم (حتى يطلب IMEI للجهاز اللي يحتاجه)
+  final full = <int, Map<String, dynamic>>{};
+  for (final i in listOf(r['items'])) {
+    final vid = n(i['variant_id']).toInt();
+    if (vid == 0 || full.containsKey(vid) || (i['name'] ?? '').toString().isEmpty || !context.mounted) continue;
+    try {
+      final res = await Pos.get(context, 'sell/products', {'q': i['name'].toString(), 'per': 60});
+      for (final p in listOf(res['products'])) {
+        full[n(p['variant_id']).toInt()] = Map<String, dynamic>.from(p);
+      }
+    } on ApiException catch (_) {
+      // بدون معلومات إضافية
+    }
+  }
+  if (!context.mounted) return;
   cart.snapshot();
   cart.lines = [
     for (final i in listOf(r['items']))
       CartLine(
-        {'variant_id': i['variant_id'], 'name': i['name'], 'variant': i['variant'], 'price': i['list_price'] ?? i['price'], 'stock': 9999, 'image': i['image']},
+        {
+          'stock': 9999,
+          ...?full[n(i['variant_id']).toInt()],
+          'variant_id': i['variant_id'],
+          'name': i['name'],
+          'variant': i['variant'],
+          'price': i['list_price'] ?? i['price'],
+          if (full[n(i['variant_id']).toInt()]?['image'] == null) 'image': i['image'],
+        },
         qty: n(i['qty']).toInt(),
         price: i['price'] != null && (n(i['price']) - n(i['list_price'] ?? i['price'])).abs() > .0005 ? n(i['price']).toDouble() : null,
         discount: n(i['discount']).toDouble(),

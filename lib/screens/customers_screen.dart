@@ -324,7 +324,19 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> with Loader
                     for (final a in (d['addresses'] as List).cast<Map>())
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Text([a['label'], a['country'], a['governorate'], a['area'], a['block'], a['street'], a['building']].where((e) => e != null && e.toString().isNotEmpty).join('، ')),
+                        // أعمدة customer_addresses: country_code, city, area, block, street, building, floor, apartment
+                        child: Text(
+                          [
+                            a['label'],
+                            if ((a['country_code'] ?? '').toString().isNotEmpty) '${Fmt.countryFlag(a['country_code'].toString())} ${a['city'] ?? ''}'.trim() else a['city'],
+                            a['area'],
+                            if ((a['block'] ?? '').toString().isNotEmpty) 'قطعة ${a['block']}',
+                            a['street'],
+                            a['building'],
+                            if ((a['floor'] ?? '').toString().isNotEmpty) 'دور ${a['floor']}',
+                            if ((a['apartment'] ?? '').toString().isNotEmpty) 'شقة ${a['apartment']}',
+                          ].where((e) => e != null && e.toString().trim().isNotEmpty).join('، '),
+                        ),
                       ),
                   ],
                 ),

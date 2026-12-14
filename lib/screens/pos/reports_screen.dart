@@ -698,7 +698,7 @@ class _ProductsState extends State<_Products> with Loader, _RangeReload, Automat
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: Text('${r['qty']} قطعة · مبيعات ${moneyShort(r['revenue'])}${r['no_cost'] == true ? ' · بدون تكلفة' : ''}', style: const TextStyle(fontSize: 12)),
+                subtitle: Text('${r['qty']} قطعة · مبيعات ${moneyShort(r['revenue'])}${n(r['no_cost']) > 0 ? ' · بدون تكلفة' : ''}', style: const TextStyle(fontSize: 12)),
                 trailing: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.end,

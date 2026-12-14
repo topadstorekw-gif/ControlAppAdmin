@@ -205,6 +205,8 @@ class L10n {
     'ev_order_updated': ['تعديل طلب', 'Order updated'],
     'ev_low_stock': ['تنبيهات المخزون', 'Stock alerts'],
     'ev_review_new': ['تقييم جديد', 'New review'],
+    'ev_pos_sale': ['بيعة في المحل', 'Shop sale'],
+    'ev_pos_alert': ['تنبيهات المحل (خصم كبير، بيع بأقل من التكلفة…)', 'Shop alerts'],
     'push_test': ['إرسال إشعار تجريبي', 'Send test notification'],
     'push_enable': ['السماح بالإشعارات', 'Allow notifications'],
     'push_denied': ['الإشعارات غير مسموحة. فعّلها من إعدادات الآيفون ← الإشعارات.', 'Notifications are off. Enable them in iPhone Settings → Notifications.'],

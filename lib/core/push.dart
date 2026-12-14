@@ -23,9 +23,9 @@ class PushService extends ChangeNotifier {
   Map<String, bool> prefs = {for (final e in events) e: true};
   String? error;
 
-  static const events = ['order_new', 'order_status', 'order_updated', 'low_stock', 'review_new'];
+  static const events = ['order_new', 'order_status', 'order_updated', 'low_stock', 'review_new', 'pos_sale', 'pos_alert'];
 
-  /// عند الضغط على إشعار: يُستدعى مع بيانات الإشعار (type, order_id, product_id, review_id)
+  /// عند الضغط على إشعار: يُستدعى مع بيانات الإشعار (type, order_id, product_id, review_id, sale_id)
   void Function(Map<String, dynamic> data)? onOpen;
 
   /// إشعار وصل والتطبيق مفتوح

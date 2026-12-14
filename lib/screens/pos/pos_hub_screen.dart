@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
-import '../../core/format.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
@@ -35,12 +34,19 @@ class _PosHubScreenState extends State<PosHubScreen> with Loader {
     if (boot['ready'] == false) throw ApiException('نقطة البيع تحتاج تحديث قاعدة البيانات: لوحة التحكم ← «تحديث الآن».');
     final can = mapOf(boot['can']);
     if (can['see_cost'] == true && mounted) {
+      // كل طلب لحاله: فشل واحد ما يخفي الباقي (واجهة overview انحذفت من الخادم)
       try {
-        final r = await Future.wait([Pos.get(context, 'reports/today'), Pos.get(context, 'overview')]);
-        today = r[0];
-        overview = r[1];
+        today = await Pos.get(context, 'reports/today');
       } on ApiException catch (_) {
         today = null;
+      }
+      if (can['suppliers'] == true && mounted) {
+        try {
+          final r = await Pos.get(context, 'suppliers/dues');
+          overview = {'dues': r};
+        } on ApiException catch (_) {
+          overview = null;
+        }
       }
     }
     return boot;
@@ -110,19 +116,19 @@ class _PosHubScreenState extends State<PosHubScreen> with Loader {
       final tiles = [
         tile('sales', Icons.receipt_long_rounded, 'فواتير المحل', Brand.blue, const SalesScreen()),
         tile('customers', Icons.people_alt_rounded, 'عملاء المحل والآجل', Brand.teal, const PosCustomersScreen(), sub: today == null ? null : 'الآجل ${money(today!['receivables'])}'),
+        tile('purchases', Icons.shopping_cart_rounded, 'فواتير الشراء', Brand.orange, const PurchasesScreen(), show: can['purchases'] == true, sub: null),
         tile(
-          'purchases',
-          Icons.shopping_cart_rounded,
-          'فواتير الشراء',
-          Brand.orange,
-          const PurchasesScreen(),
-          show: can['purchases'] == true,
-          sub: n(o['draft_purchases']) > 0 ? '${o['draft_purchases']} مسودة' : null,
+          'suppliers',
+          Icons.store_rounded,
+          'الموردين',
+          Brand.navy2,
+          const SuppliersScreen(),
+          show: can['suppliers'] == true,
+          sub: o['dues'] is Map && n(o['dues']['total']) > 0 ? 'مستحق ${money(o['dues']['total'])}' : null,
         ),
-        tile('suppliers', Icons.store_rounded, 'الموردين', Brand.navy2, const SuppliersScreen(), show: can['suppliers'] == true, sub: o['dues'] is Map ? 'مستحق ${money(o['dues']['total'])}' : null),
         tile('expenses', Icons.money_off_rounded, 'المصروفات', Brand.red, const ExpensesScreen(), show: manage),
         tile('reports', Icons.insights_rounded, 'تقارير الشركة', Brand.green, const ReportsScreen(), show: manage),
-        tile('stock', Icons.inventory_2_rounded, 'المخزون والحركات', Brand.amber, const StockScreen(), show: manage, sub: o.isEmpty ? null : 'منخفض ${o['low'] ?? 0} · نفد ${o['out'] ?? 0}'),
+        tile('stock', Icons.inventory_2_rounded, 'المخزون والحركات', Brand.amber, const StockScreen(), show: manage, sub: today?['low_stock'] == null ? null : 'منخفض ${today!['low_stock']}'),
         tile('serials', Icons.qr_code_2_rounded, 'IMEI / السيريال', Brand.link, const StockScreen(initial: 2), show: manage),
         tile('used', Icons.phone_android_rounded, 'الأجهزة المستعملة', Brand.purple, const UsedDevicesScreen()),
         tile('settings', Icons.tune_rounded, 'إعدادات المحل', Brand.slate, const PosSettingsScreen(), show: manage),
@@ -187,26 +193,6 @@ class _PosHubScreenState extends State<PosHubScreen> with Loader {
               children: tiles.where((w) => w is! SizedBox).toList(),
             ),
           ),
-          if (o['recent'] is List && (o['recent'] as List).isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: SectionCard(
-                title: 'آخر حركات المخزون',
-                icon: Icons.swap_vert_rounded,
-                padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-                child: Column(
-                  children: [
-                    for (final m in listOf(o['recent']))
-                      Line(
-                        m['product']?.toString() ?? '—',
-                        sub: '${m['type_label'] ?? ''} · ${Fmt.ago(m['at'])}',
-                        amount: '${n(m['change']) >= 0 ? '+' : ''}${m['change']}',
-                        amountColor: n(m['change']) >= 0 ? Brand.green : Brand.red,
-                      ),
-                  ],
-                ),
-              ),
-            ),
         ],
       );
     }),

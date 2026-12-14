@@ -17,6 +17,7 @@ import 'customers_screen.dart';
 import 'dashboard_screen.dart';
 import 'more_screen.dart';
 import 'orders_screen.dart';
+import 'pos/sales_screen.dart';
 import 'products_screen.dart';
 import '../widgets/amazon_nav.dart';
 import 'reviews_screen.dart';
@@ -71,6 +72,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       'order' => OrderDetailScreen(orderId: t.id!),
       'product' => ProductDetailScreen(productId: t.id!),
       'reviews' => const ReviewsScreen(),
+      'sale' => SaleDetailScreen(id: t.id!),
       _ => null,
     };
     if (page != null) nav.push(MaterialPageRoute(builder: (_) => page));
@@ -128,7 +130,7 @@ class PushTarget {
   const PushTarget(this.tab, this.kind, [this.id]);
 
   final int tab;
-  final String? kind; // order | product | reviews | null
+  final String? kind; // order | product | reviews | sale | null
   final int? id;
 
   static PushTarget of(Map<String, dynamic> d) {
@@ -140,6 +142,10 @@ class PushTarget {
       case 'low_stock':
         final p = id('product_id');
         return PushTarget(2, p == null ? null : 'product', p);
+      // بيعة/تنبيه من المحل ← صفحة الفاتورة
+      case 'pos_sale' || 'pos_alert':
+        final sid = id('sale_id');
+        return PushTarget(0, sid == null ? null : 'sale', sid);
       case 'review_new':
         return const PushTarget(4, 'reviews');
       default:

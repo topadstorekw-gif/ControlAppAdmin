@@ -111,6 +111,13 @@
     `editImeiList` (scan_screen.dart، بديل الكاميرا `imeiScanner`) مشترك مع فاتورة الشراء. تعديل المنتج: «مدة الضمان بالأشهر» (`pe_warranty` ← warranty_months 0–240، فارغ = بدون).
     «المنتج الخارق» (بلوكات صفحة المنتج) يبقى من لوحة الويب فقط بطلب المالك.
   - `Fmt.parse`: التاريخ بدون وقت (`YYYY-MM-DD`: بداية/نهاية الكفالة، تاريخ الشراء، موعد السداد…) يُقرأ كيوم كما هو — كان يظهر «—».
+  - فحص شامل مقابل الخادم (14 ديسمبر): sell/lookup يرجع `serial` ككائن {id, serial, status} ← يُقرأ `serial.serial`؛ تقريب الإجمالي `posRound` (sell/boot settings.rounding
+    مثل PosConfig::round، قبل رسوم التوصيل) + سطر «التقريب»؛ صفحة المحل: واجهة `overview` محذوفة من الخادم ← reports/today و suppliers/dues كل واحد لحاله؛
+    محرر الشراء: `variant_id` فقط للمنتج بخيارات (الخادم ما يحدّث سعر البيع إذا وصله)؛ استرجاع المعلّقة يجلب المنتج من sell/products بالاسم (track_serial/المخزون)؛
+    reports no_cost رقم؛ بحث IMEI: المباع في طلب ← «طلب #» ويفتح الطلب؛ الرئيسية: آخر الطلبات src=pos ← SaleDetailScreen، ومنحنى الفترة السابقة معكوس مثل الحالية؛
+    إشعارات `pos_sale`/`pos_alert` (sale_id ← الفاتورة + مفاتيح في الإعدادات)؛ عناوين العميل: country_code/city/floor/apartment.
+    متبقي في الخادم فقط: BrandController::present بدون meta_title/meta_description؛ sales/held بدون track_serial؛ سعر البيع لا يتحدث للمنتج بخيارات من الشراء؛
+    تعديل طلب «استلام من المحل» يرفض بدون area/block.
   - طلب محذوف (404، مثلاً إشعار قديم لطلب حُذف من اللوحة): OrderDetailScreen يعرض «هذا الطلب انحذف» (`order_gone`) + زر قائمة الطلبات، ويحدّث الأرقام. أرقام الطلبات عشوائية فريدة (OrderNumber).
   - اختبارات: `test/store_sync_test.dart`.
 

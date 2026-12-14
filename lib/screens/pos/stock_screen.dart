@@ -6,6 +6,7 @@ import '../../core/nav.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../orders_screen.dart';
 import 'pos_core.dart';
 import 'purchases_screen.dart';
 import 'sales_screen.dart';
@@ -319,6 +320,7 @@ class _SerialsViewState extends State<SerialsView> with Loader, AutomaticKeepAli
                             [
                               s['status_label'],
                               if (s['sale_number'] != null) 'فاتورة ${s['sale_number']}',
+                              if (s['order_number'] != null) 'طلب #${s['order_number']}',
                               s['customer'],
                               s['phone'],
                               if (s['sold_at'] != null) Fmt.date(s['sold_at'], time: false),
@@ -345,6 +347,9 @@ class _SerialsViewState extends State<SerialsView> with Loader, AutomaticKeepAli
                           : null,
                       onTap: s['sale_id'] != null
                           ? () => push(context, SaleDetailScreen(id: n(s['sale_id']).toInt()))
+                          // مباع في طلب أونلاين ← يفتح الطلب
+                          : s['order_id'] != null
+                          ? () => push(context, OrderDetailScreen(orderId: n(s['order_id']).toInt()))
                           : (s['purchase_id'] != null ? () => push(context, PurchaseScreen(id: n(s['purchase_id']).toInt())) : null),
                     ),
                   ),
