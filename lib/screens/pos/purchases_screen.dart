@@ -1332,56 +1332,14 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
 
   /// IMEI / السيريال لكل قطعة: سطر لكل رقم + مسح بالكاميرا (يُضاف سطر). العدد لا يزيد عن الكمية.
   Future<void> _editSerials(_PLine l) async {
-    final c = TextEditingController(text: l.serials.join('\n'));
-    List<String> parse() => c.text.split(RegExp(r'[\n,،]+')).map((e) => NumInput.norm(e.trim())).where((e) => e.isNotEmpty).toSet().toList();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) {
-          final list = parse();
-          final over = list.length > l.q;
-          return AlertDialog(
-            title: Text('IMEI / السيريال — ${l.p['name']}', style: const TextStyle(fontSize: 16)),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const Key('imei_field'),
-                  controller: c,
-                  minLines: 3,
-                  maxLines: 8,
-                  autofocus: true,
-                  textDirection: TextDirection.ltr,
-                  onChanged: (_) => set(() {}),
-                  decoration: InputDecoration(hintText: 'رقم في كل سطر', helperText: '${list.length} من ${l.q} قطعة', errorText: over ? 'عدد الأرقام أكبر من الكمية (${l.q})' : null),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  key: const Key('imei_scan'),
-                  onPressed: () async {
-                    final code = await (skuScanner ?? (cx) => scanCode(cx, title: 'امسح IMEI / السيريال'))(ctx);
-                    if (code == null || code.trim().isEmpty) return;
-                    final cur = parse();
-                    if (cur.contains(code.trim())) {
-                      toast('الرقم موجود مسبقاً.', error: true);
-                      return;
-                    }
-                    set(() => c.text = [...cur, code.trim()].join('\n'));
-                  },
-                  icon: const Icon(Icons.qr_code_scanner_rounded),
-                  label: const Text('مسح بالكاميرا'),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-              FilledButton(key: const Key('imei_save'), onPressed: over ? null : () => Navigator.pop(ctx, true), child: const Text('حفظ')),
-            ],
-          );
-        },
-      ),
+    final r = await editImeiList(
+      context,
+      title: '${l.p['name']}',
+      qty: l.q,
+      initial: l.serials,
+      scanner: (cx) => (skuScanner ?? (c) => scanCode(c, title: 'امسح IMEI / السيريال'))(cx),
     );
-    if (ok == true && mounted) setState(() => l.serials = parse());
+    if (r != null && mounted) setState(() => l.serials = r);
   }
 
   /// تعديل/إضافة SKU للمنتج ← PATCH admin/products/{id}/quick (بالسعر والكمية الحالية من GET admin/products/{id})

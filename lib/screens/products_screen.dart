@@ -883,7 +883,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   @override
   void initState() {
     super.initState();
-    for (final k in ['name_ar', 'name_en', 'price', 'sale_price', 'sku', 'stock_qty', 'low_stock_threshold', 'weight_kg', 'short_description', 'meta_title', 'meta_description']) {
+    for (final k in ['name_ar', 'name_en', 'price', 'sale_price', 'sku', 'stock_qty', 'low_stock_threshold', 'weight_kg', 'short_description', 'meta_title', 'meta_description', 'warranty_months']) {
       c(k);
     }
     // تكلفة الشراء: للمالك والمدير فقط (الخادم يخفيها عن الموظف)
@@ -1011,6 +1011,28 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     _ProfitHint(price: f['sale_price']!.text.trim().isNotEmpty ? f['sale_price']!.text : f['price']!.text, cost: f['cost']!.text),
                     const SizedBox(height: 12),
                   ],
+                  // مدة الضمان: تظهر للعميل في صفحة المنتج، والطلب الجديد يأخذها (فارغ = بدون ضمان)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: TextFormField(
+                      key: const Key('pe_warranty'),
+                      controller: f['warranty_months'],
+                      keyboardType: TextInputType.number,
+                      inputFormatters: numFmt(TextInputType.number),
+                      decoration: InputDecoration(
+                        labelText: ar ? 'مدة الضمان بالأشهر' : 'Warranty (months)',
+                        prefixIcon: const Icon(Icons.verified_user_rounded),
+                        suffixText: ar ? 'شهر' : 'mo',
+                        helperText: ar ? 'فارغ = بدون ضمان. يظهر للعميل في صفحة المنتج والفاتورة' : 'Empty = no warranty',
+                      ),
+                      validator: (v) {
+                        final t = NumInput.norm((v ?? '').trim());
+                        if (t.isEmpty) return null;
+                        final m = int.tryParse(t);
+                        return m == null || m < 0 || m > 240 ? (ar ? 'من 0 إلى 240 شهر' : '0–240') : null;
+                      },
+                    ),
+                  ),
                   Row(
                     children: [
                       Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),

@@ -106,6 +106,10 @@
     فاتورة الشراء: شارة `pl_imei_<vid>` ← حوار `imei_field`/`imei_scan`/`imei_save` (العدد ≤ الكمية) ← `items[].serials`؛ التفاصيل: حالة كل IMEI (`pu_sn_<sn>`:
     مباع ← فاتورة (SaleDetailScreen) / مباع ← طلب (`order: true` ← OrderDetailScreen) / في المخزون / لم يُستلم من `serial_sales`). بحث المشتريات والمبيعات يقبل IMEI (زر مسح) ويعرض `hits` تحت الفاتورة (`sale_hit_*`).
     المنتجات: فلتر «بدون وصف بحث» (`seo=no_desc`) + شارة `no_desc_<id>`.
+  - IMEI في طلبات المتجر (matjari e93fcdf/0a7806b): تحت كل منتج في صفحة الطلب أرقام IMEI + «🛡️ ضمان … من ← إلى» (من order.items: serials, warranty_months,
+    warranty_start/until بنفس id في edit_items) + زر `oi_imei_<id>` (لمن عنده orders_status) ← `editImeiList` ← PUT admin/orders/{id}/serials {items:[{id, serials}]}.
+    `editImeiList` (scan_screen.dart، بديل الكاميرا `imeiScanner`) مشترك مع فاتورة الشراء. تعديل المنتج: «مدة الضمان بالأشهر» (`pe_warranty` ← warranty_months 0–240، فارغ = بدون).
+    «المنتج الخارق» (بلوكات صفحة المنتج) يبقى من لوحة الويب فقط بطلب المالك.
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)

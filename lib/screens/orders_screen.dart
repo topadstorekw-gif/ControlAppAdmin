@@ -19,6 +19,8 @@ import 'home_shell.dart';
 import 'order_edit_screen.dart';
 import 'order_origin.dart';
 import 'pos/sales_screen.dart';
+import 'pos/scan_screen.dart';
+import 'pos/used_screen.dart' show warrantyText;
 import 'pos/sell_screen.dart';
 import 'shipment.dart';
 
@@ -379,6 +381,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
     }
   }
 
+  /// IMEI / السيريال لمنتج في الطلب ← PUT admin/orders/{id}/serials {items:[{id, serials}]} (يظهر للعميل في الطلب والفاتورة مع الضمان)
+  Future<void> _editSerials(Map item, List<String> current) async {
+    final r = await editImeiList(context, title: '${item['name']}', qty: (item['qty'] as num? ?? 1).toInt(), initial: current);
+    if (r == null || !mounted) return;
+    try {
+      final res = await apiOf(context).put('admin/orders/${widget.orderId}/serials', {
+        'items': [
+          {'id': item['id'], 'serials': r},
+        ],
+      });
+      toast(res['message']?.toString() ?? 'تم الحفظ');
+      _apply(res);
+    } on ApiException catch (e) {
+      toast(e.message, error: true);
+    }
+  }
+
   Future<void> _editShipment() async {
     final r = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -387,6 +406,69 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
       builder: (_) => ShipmentSheet(order: data!, orderId: widget.orderId),
     );
     if (r != null) _apply(r);
+  }
+
+  /// تحت كل منتج: أرقام IMEI + الضمان (المدة، من/إلى) + زر إضافة/تعديل IMEI
+  Widget _itemSerials(Map i, Map? x, bool canEdit) {
+    final sn = ((x?['serials'] ?? []) as List).map((e) => e.toString()).toList();
+    final wm = (x?['warranty_months'] as num? ?? 0).toInt();
+    if (sn.isEmpty && wm == 0 && !canEdit) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final v in sn)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: Brand.teal.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)),
+              child: Text(
+                'IMEI $v',
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(fontSize: 11.5, color: Brand.teal, fontWeight: FontWeight.w700),
+              ),
+            ),
+          if (wm > 0)
+            Container(
+              key: Key('oi_warranty_${i['id']}'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: Brand.purple.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)),
+              child: Text(
+                '🛡️ ضمان ${warrantyText(wm)}${x?['warranty_until'] != null ? ' · ${x!['warranty_start']} ← ${x['warranty_until']}' : ''}',
+                style: const TextStyle(fontSize: 11.5, color: Brand.purple, fontWeight: FontWeight.w700),
+              ),
+            ),
+          if (canEdit)
+            InkWell(
+              key: Key('oi_imei_${i['id']}'),
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => _editSerials(i, sn),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Brand.teal.withValues(alpha: .5)),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.qr_code_scanner_rounded, size: 13, color: Brand.teal),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(
+                        sn.isEmpty ? '+ IMEI' : 'تعديل IMEI',
+                        style: const TextStyle(fontSize: 11.5, color: Brand.teal, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   bool _pdfBusy = false;
@@ -513,6 +595,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
         final addr = Map<String, dynamic>.from((o['address'] ?? {}) as Map);
         final phone = (c['phone'] ?? '').toString();
         final items = ((o['edit_items'] ?? o['items'] ?? []) as List).cast<Map>();
+        // IMEI والضمان لكل منتج من order.items (نفس id في edit_items)
+        final extra = {for (final x in ((o['items'] ?? []) as List).whereType<Map>()) '${x['id']}': x};
+        final canSerials = s.can('orders_status');
         final addrText = [
           addr['country_name'],
           addr['governorate'],
@@ -686,6 +771,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                                 ),
                                 if (i['stock'] != null)
                                   Text('${context.tr('stock')}: ${i['stock']}', style: TextStyle(fontSize: 11.5, color: Fmt.statusColor((i['stock'] as num) > 0 ? 'completed' : 'cancelled'))),
+                                _itemSerials(i, extra['${i['id']}'], canSerials),
                               ],
                             ),
                           ),

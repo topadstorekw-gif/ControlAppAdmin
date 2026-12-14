@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../core/nav.dart';
+import '../../widgets/common.dart';
+
 /// مسح باركود/SKU بالكاميرا (Apple Vision على الآيفون، بدون خدمات خارجية). يرجع النص الممسوح.
 Future<String?> scanCode(BuildContext context, {String title = 'امسح الباركود'}) =>
     Navigator.of(context).push<String>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => ScanScreen(title: title)));
@@ -73,4 +76,63 @@ class _ScanScreenState extends State<ScanScreen> {
       ],
     ),
   );
+}
+
+/// بديل الكاميرا في حوار IMEI (للاختبارات)
+@visibleForTesting
+Future<String?> Function(BuildContext context)? imeiScanner;
+
+/// حوار IMEI / السيريال: سطر لكل رقم + مسح بالكاميرا (يُضاف سطر، بدون تكرار). العدد لا يزيد عن الكمية [qty].
+/// يرجع القائمة الجديدة، أو null عند الإلغاء. مستخدم في فاتورة الشراء وطلب المتجر.
+Future<List<String>?> editImeiList(BuildContext context, {required String title, required int qty, List<String> initial = const [], Future<String?> Function(BuildContext)? scanner}) async {
+  final c = TextEditingController(text: initial.join('\n'));
+  List<String> parse() => c.text.split(RegExp(r'[\n,،]+')).map((e) => NumInput.norm(e.trim())).where((e) => e.isNotEmpty).toSet().toList();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) {
+        final list = parse();
+        final over = list.length > qty;
+        return AlertDialog(
+          title: Text('IMEI / السيريال — $title', style: const TextStyle(fontSize: 16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const Key('imei_field'),
+                controller: c,
+                minLines: 3,
+                maxLines: 8,
+                autofocus: true,
+                textDirection: TextDirection.ltr,
+                onChanged: (_) => set(() {}),
+                decoration: InputDecoration(hintText: 'رقم في كل سطر', helperText: '${list.length} من $qty قطعة', errorText: over ? 'عدد الأرقام أكبر من الكمية ($qty)' : null),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('imei_scan'),
+                onPressed: () async {
+                  final code = (await (scanner ?? imeiScanner ?? (cx) => scanCode(cx, title: 'امسح IMEI / السيريال'))(ctx))?.trim();
+                  if (code == null || code.isEmpty) return;
+                  final cur = parse();
+                  if (cur.contains(code)) {
+                    toast('الرقم موجود مسبقاً.', error: true);
+                    return;
+                  }
+                  set(() => c.text = [...cur, code].join('\n'));
+                },
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: const Text('مسح بالكاميرا'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(key: const Key('imei_save'), onPressed: over ? null : () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+          ],
+        );
+      },
+    ),
+  );
+  return ok == true ? parse() : null;
 }

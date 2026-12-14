@@ -6,6 +6,7 @@ import 'package:control_app_admin/screens/pos/purchase_files.dart';
 import 'package:control_app_admin/screens/pos/purchases_screen.dart';
 import 'package:control_app_admin/screens/pos/reports_screen.dart';
 import 'package:control_app_admin/screens/pos/sales_screen.dart';
+import 'package:control_app_admin/screens/pos/scan_screen.dart';
 import 'package:control_app_admin/screens/pos/sell_screen.dart';
 import 'package:control_app_admin/screens/pos/stock_screen.dart';
 import 'package:control_app_admin/screens/pos/used_screen.dart';
@@ -1194,5 +1195,94 @@ void main() {
     final q = env.server.calls('GET', '/api/mobile/admin/products').last.url.queryParameters;
     expect(q['seo'], 'no_desc');
     expect(q['filter'], isNull);
+  });
+
+  testWidgets('طلب المتجر: IMEI لكل منتج (كتابة + مسح) والضمان من/إلى', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    imeiScanner = (_) async => '999';
+    addTearDown(() => imeiScanner = null);
+    Map<String, dynamic> order(List<String> sn) => {
+      'id': 5,
+      'number': '1005',
+      'status': 'processing',
+      'total': 300,
+      'address': {},
+      'history': [],
+      'items': [
+        {'id': 51, 'name': 'آيفون 15', 'qty': 2, 'price': 150, 'total': 300, 'serials': sn, 'warranty_months': 12, 'warranty_start': '2026-12-14', 'warranty_until': '2027-12-14'},
+      ],
+      'edit_items': [
+        {'id': 51, 'name': 'آيفون 15', 'qty': 2, 'price': 150, 'total': 300},
+      ],
+    };
+    env.server
+      ..on('GET', '/api/mobile/admin/orders/5', (_) => {'order': order([])})
+      ..on('PUT', '/api/mobile/admin/orders/5/serials', (r) {
+        final it = (env.server.bodyOf(r)['items'] as List).single as Map;
+        return {'order': order((it['serials'] as List).cast<String>()), 'message': 'تم حفظ أرقام IMEI / السيريال.'};
+      });
+    await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 5)));
+    await t.pumpAndSettle();
+    expect(find.text('🛡️ ضمان سنة · 2026-12-14 ← 2027-12-14'), findsOneWidget);
+    expect(find.text('+ IMEI'), findsOneWidget);
+    await tap(t, find.byKey(const Key('oi_imei_51')));
+    await t.enterText(find.byKey(const Key('imei_field')), '111');
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('imei_scan')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('imei_scan')));
+    await t.pumpAndSettle();
+    expect(find.text('الرقم موجود مسبقاً.'), findsOneWidget);
+    await t.tap(find.byKey(const Key('imei_save')));
+    await t.pumpAndSettle();
+    expect(env.server.bodyOf(env.server.calls('PUT', '/api/mobile/admin/orders/5/serials').single), {
+      'items': [
+        {
+          'id': 51,
+          'serials': ['111', '999'],
+        },
+      ],
+    });
+    expect(find.text('IMEI 111'), findsOneWidget);
+    expect(find.text('IMEI 999'), findsOneWidget);
+    expect(find.text('تعديل IMEI'), findsOneWidget);
+  });
+
+  testWidgets('تعديل المنتج: مدة الضمان بالأشهر', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+      ..on(
+        'POST',
+        '/api/mobile/admin/products/5',
+        (_) => {
+          'message': 'تم الحفظ.',
+          'product': {'id': 5},
+        },
+      );
+    await t.pumpWidget(
+      env.wrap(
+        Builder(
+          builder: (c) => TextButton(
+            onPressed: () =>
+                Navigator.of(c)
+                    .push(MaterialPageRoute<void>(builder: (_) => const ProductEditScreen(product: {'id': 5, 'name_ar': 'سماعة', 'price': 10, 'stock_qty': 3, 'warranty_months': 3, 'images': []}))),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('pe_warranty')));
+    expect(find.widgetWithText(TextFormField, '3'), findsWidgets);
+    await t.enterText(find.byKey(const Key('pe_warranty')), '٦');
+    await tap(t, find.text('حفظ').last);
+    final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').single);
+    expect(b['warranty_months'], '6');
   });
 }
