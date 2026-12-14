@@ -351,8 +351,56 @@ class OrderDetailScreen extends StatefulWidget {
 }
 
 class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
+  /// الطلب انحذف (404): مثلاً إشعار قديم لطلب حُذف من لوحة التحكم ← رسالة واضحة بدل الخطأ
+  bool gone = false;
+
   @override
-  Future<Map<String, dynamic>> fetch() async => Map<String, dynamic>.from((await apiOf(context).get('admin/orders/${widget.orderId}'))['order'] as Map);
+  Future<Map<String, dynamic>> fetch() async {
+    try {
+      return Map<String, dynamic>.from((await apiOf(context).get('admin/orders/${widget.orderId}'))['order'] as Map);
+    } on ApiException catch (e) {
+      if (e.status == 404) {
+        gone = true;
+        if (mounted) context.read<SyncState>().sync();
+      }
+      rethrow;
+    }
+  }
+
+  Widget _goneView() => Center(
+    key: const Key('order_gone'),
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.delete_sweep_rounded, size: 56, color: Theme.of(context).colorScheme.outline),
+          const SizedBox(height: 12),
+          const Text('هذا الطلب انحذف', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Text(
+            'الطلب محذوف من لوحة التحكم فما يمكن فتحه.\nإذا سويت طلب جديد بداله تلقاه في قائمة الطلبات.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Theme.of(context).colorScheme.outline, height: 1.6),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            key: const Key('order_gone_list'),
+            onPressed: () {
+              final nav = Navigator.of(context);
+              if (nav.canPop()) {
+                nav.pop();
+              } else {
+                nav.pushReplacement(MaterialPageRoute(builder: (_) => const OrdersScreen()));
+              }
+            },
+            icon: const Icon(Icons.receipt_long_rounded),
+            label: const Text('قائمة الطلبات'),
+          ),
+        ],
+      ),
+    ),
+  );
 
   void _apply(Map<String, dynamic>? r) {
     if (r?['order'] is Map) setState(() => data = Map<String, dynamic>.from(r!['order'] as Map));
@@ -590,250 +638,252 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                 child: FilledButton.icon(key: const Key('change_status'), onPressed: _changeStatus, icon: const Icon(Icons.sync_alt_rounded), label: Text(context.tr('change_status'))),
               ),
             ),
-      body: body((o) {
-        final c = Map<String, dynamic>.from((o['customer'] ?? {}) as Map);
-        final addr = Map<String, dynamic>.from((o['address'] ?? {}) as Map);
-        final phone = (c['phone'] ?? '').toString();
-        final items = ((o['edit_items'] ?? o['items'] ?? []) as List).cast<Map>();
-        // IMEI والضمان لكل منتج من order.items (نفس id في edit_items)
-        final extra = {for (final x in ((o['items'] ?? []) as List).whereType<Map>()) '${x['id']}': x};
-        final canSerials = s.can('orders_status');
-        final addrText = [
-          addr['country_name'],
-          addr['governorate'],
-          addr['city'],
-          addr['area'],
-          if (addr['block'] != null) '${ar ? 'قطعة' : 'Block'} ${addr['block']}',
-          if (addr['street'] != null) '${ar ? 'شارع' : 'St.'} ${addr['street']}',
-          if (addr['avenue'] != null) '${ar ? 'جادة' : 'Ave'} ${addr['avenue']}',
-          if (addr['building'] != null) '${ar ? 'منزل' : 'Bldg'} ${addr['building']}',
-        ].where((e) => e != null && e.toString().isNotEmpty).join('، ');
-        return ListView(
-          padding: const EdgeInsets.only(top: 6, bottom: 24),
-          children: [
-            if (_pdfBusy) const LinearProgressIndicator(minHeight: 2),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Row(
+      body: gone && data == null
+          ? _goneView()
+          : body((o) {
+              final c = Map<String, dynamic>.from((o['customer'] ?? {}) as Map);
+              final addr = Map<String, dynamic>.from((o['address'] ?? {}) as Map);
+              final phone = (c['phone'] ?? '').toString();
+              final items = ((o['edit_items'] ?? o['items'] ?? []) as List).cast<Map>();
+              // IMEI والضمان لكل منتج من order.items (نفس id في edit_items)
+              final extra = {for (final x in ((o['items'] ?? []) as List).whereType<Map>()) '${x['id']}': x};
+              final canSerials = s.can('orders_status');
+              final addrText = [
+                addr['country_name'],
+                addr['governorate'],
+                addr['city'],
+                addr['area'],
+                if (addr['block'] != null) '${ar ? 'قطعة' : 'Block'} ${addr['block']}',
+                if (addr['street'] != null) '${ar ? 'شارع' : 'St.'} ${addr['street']}',
+                if (addr['avenue'] != null) '${ar ? 'جادة' : 'Ave'} ${addr['avenue']}',
+                if (addr['building'] != null) '${ar ? 'منزل' : 'Bldg'} ${addr['building']}',
+              ].where((e) => e != null && e.toString().isNotEmpty).join('، ');
+              return ListView(
+                padding: const EdgeInsets.only(top: 6, bottom: 24),
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('print_invoice'),
-                      onPressed: _pdfBusy ? null : () => _invoice(print: true),
-                      icon: const Icon(Icons.print_rounded),
-                      label: Text(context.tr('print_invoice'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (_pdfBusy) const LinearProgressIndicator(minHeight: 2),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('print_invoice'),
+                            onPressed: _pdfBusy ? null : () => _invoice(print: true),
+                            icon: const Icon(Icons.print_rounded),
+                            label: Text(context.tr('print_invoice'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('share_invoice'),
+                            onPressed: _pdfBusy ? null : () => _invoice(print: false),
+                            icon: const Icon(Icons.ios_share_rounded),
+                            label: Text(ar ? 'مشاركة PDF' : 'Share PDF', maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('share_invoice'),
-                      onPressed: _pdfBusy ? null : () => _invoice(print: false),
-                      icon: const Icon(Icons.ios_share_rounded),
-                      label: Text(ar ? 'مشاركة PDF' : 'Share PDF', maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            for (final w in ((o['invoice_warnings'] ?? []) as List))
-              Container(
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0xFFFFF1DB), borderRadius: BorderRadius.circular(14)),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.warning_amber_rounded, color: Color(0xFFB25E00), size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(w.toString(), style: const TextStyle(color: Color(0xFF7A4100), fontSize: 12.5)),
-                    ),
-                  ],
-                ),
-              ),
-            Card(
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(Fmt.statusIcon(o['status'].toString()), color: Fmt.statusColor(o['status'].toString()), size: 36),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
+                  for (final w in ((o['invoice_warnings'] ?? []) as List))
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: const Color(0xFFFFF1DB), borderRadius: BorderRadius.circular(14)),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          StatusChip(o['status'].toString()),
-                          const SizedBox(height: 6),
-                          Text(
-                            Fmt.date(o['created_at'], ar: ar),
-                            style: TextStyle(color: Theme.of(context).colorScheme.outline),
+                          const Icon(Icons.warning_amber_rounded, color: Color(0xFFB25E00), size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(w.toString(), style: const TextStyle(color: Color(0xFF7A4100), fontSize: 12.5)),
                           ),
                         ],
                       ),
                     ),
-                    Text(
-                      Fmt.money(o['total'] as num?, ar: ar),
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (o['shipment'] is Map || const ['processing', 'shipped', 'completed'].contains(o['status']) || o['carriers'] is List)
-              ShipmentCard(order: o, onEdit: _editShipment, canEdit: s.can('orders_status')),
-            if (o['delivery_cost'] is Map) _DeliveryCostCard(dc: Map<String, dynamic>.from(o['delivery_cost'] as Map), onSave: _saveDeliveryCost),
-            if (o['origin'] is Map) OriginCard(origin: Map<String, dynamic>.from(o['origin'] as Map)),
-            SectionCard(
-              title: context.tr('customer'),
-              icon: Icons.person_outline_rounded,
-              trailing: o['account'] is Map
-                  ? TextButton(
-                      onPressed: () => push(context, CustomerDetailScreen(customerId: (o['account']['id'] as num).toInt())),
-                      child: Text(context.tr('view_all')),
-                    )
-                  : null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  KV(context.tr('customer'), c['name']?.toString() ?? '—'),
-                  KV(ar ? 'الجوال' : 'Phone', phone.isEmpty ? '—' : phone),
-                  if ((c['email'] ?? '').toString().isNotEmpty) KV(context.tr('email'), c['email'].toString()),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (phone.isNotEmpty) ActionChip(avatar: const Icon(Icons.call_rounded, size: 18), label: Text(context.tr('call')), onPressed: () => _open('tel:$phone')),
-                      if (phone.isNotEmpty)
-                        ActionChip(
-                          avatar: const Icon(Icons.chat_rounded, size: 18),
-                          label: Text(context.tr('whatsapp')),
-                          onPressed: () => _open('https://wa.me/${phone.replaceAll(RegExp(r'\D'), '')}'),
-                        ),
-                      if ((c['email'] ?? '').toString().isNotEmpty)
-                        ActionChip(avatar: const Icon(Icons.email_outlined, size: 18), label: Text(context.tr('email')), onPressed: () => _open('mailto:${c['email']}')),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            SectionCard(
-              title: context.tr('address'),
-              icon: Icons.location_on_outlined,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SelectableText(addrText.isEmpty ? '—' : addrText),
-                  if (o['delivery'] is Map) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const Icon(Icons.local_shipping_outlined, size: 18),
-                        const SizedBox(width: 6),
-                        Expanded(child: Text([o['delivery']['label'], o['delivery']['eta']].where((e) => e != null && e.toString().isNotEmpty).join(' · '))),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            SectionCard(
-              title: '${context.tr('items')} (${items.length})',
-              icon: Icons.shopping_bag_outlined,
-              child: Column(
-                children: [
-                  for (final i in items)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                  Card(
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
                       child: Row(
                         children: [
-                          NetImage(i['image']?.toString(), size: 48),
-                          const SizedBox(width: 10),
+                          Icon(Fmt.statusIcon(o['status'].toString()), color: Fmt.statusColor(o['status'].toString()), size: 36),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                StatusChip(o['status'].toString()),
+                                const SizedBox(height: 6),
                                 Text(
-                                  i['name'].toString(),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  Fmt.date(o['created_at'], ar: ar),
+                                  style: TextStyle(color: Theme.of(context).colorScheme.outline),
                                 ),
-                                Text(
-                                  [
-                                    if ((i['variant'] ?? '').toString().isNotEmpty) i['variant'],
-                                    if ((i['sku'] ?? '').toString().isNotEmpty) i['sku'],
-                                    '${Fmt.money(i['price'] as num?, ar: ar)} × ${i['qty']}',
-                                  ].join(' · '),
-                                  style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
-                                ),
-                                if (i['stock'] != null)
-                                  Text('${context.tr('stock')}: ${i['stock']}', style: TextStyle(fontSize: 11.5, color: Fmt.statusColor((i['stock'] as num) > 0 ? 'completed' : 'cancelled'))),
-                                _itemSerials(i, extra['${i['id']}'], canSerials),
                               ],
                             ),
                           ),
                           Text(
-                            Fmt.money(i['total'] as num?, ar: ar),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                            Fmt.money(o['total'] as num?, ar: ar),
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                           ),
                         ],
                       ),
                     ),
-                  const Divider(),
-                  KV(context.tr('subtotal'), Fmt.money(o['subtotal'] as num?, ar: ar)),
-                  if (((o['discount'] as num?) ?? 0) > 0) KV(context.tr('discount'), '- ${Fmt.money(o['discount'] as num?, ar: ar)}'),
-                  KV(context.tr('shipping_fee'), Fmt.money(o['shipping_fee'] as num?, ar: ar)),
-                  KV(context.tr('total'), Fmt.money(o['total'] as num?, ar: ar), bold: true),
-                  KV(
-                    context.tr('payment'),
-                    '${o['payment_label'] ?? o['payment_method']} · ${o['payment_status_ar'] ?? context.l.status(o['payment_status'].toString())}',
-                    valueColor: Fmt.statusColor(o['payment_status'].toString()),
                   ),
-                ],
-              ),
-            ),
-            if ((o['notes'] ?? '').toString().isNotEmpty) SectionCard(title: context.tr('customer_notes'), icon: Icons.sticky_note_2_outlined, child: SelectableText(o['notes'].toString())),
-            if ((o['admin_notes'] ?? '').toString().isNotEmpty)
-              SectionCard(title: context.tr('admin_notes'), icon: Icons.admin_panel_settings_outlined, child: SelectableText(o['admin_notes'].toString())),
-            SectionCard(
-              title: context.tr('timeline'),
-              icon: Icons.history_rounded,
-              child: Column(
-                children: [
-                  for (final h in ((o['timeline'] ?? []) as List).cast<Map>().reversed)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      leading: Icon(Fmt.statusIcon(h['to'].toString()), color: Fmt.statusColor(h['to'].toString())),
-                      title: Text(context.l.status(h['to'].toString()), style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text([Fmt.date(h['at'], ar: ar), if (h['admin'] != null) h['admin'], if ((h['note'] ?? '').toString().isNotEmpty) '«${h['note']}»'].join(' · ')),
+                  if (o['shipment'] is Map || const ['processing', 'shipped', 'completed'].contains(o['status']) || o['carriers'] is List)
+                    ShipmentCard(order: o, onEdit: _editShipment, canEdit: s.can('orders_status')),
+                  if (o['delivery_cost'] is Map) _DeliveryCostCard(dc: Map<String, dynamic>.from(o['delivery_cost'] as Map), onSave: _saveDeliveryCost),
+                  if (o['origin'] is Map) OriginCard(origin: Map<String, dynamic>.from(o['origin'] as Map)),
+                  SectionCard(
+                    title: context.tr('customer'),
+                    icon: Icons.person_outline_rounded,
+                    trailing: o['account'] is Map
+                        ? TextButton(
+                            onPressed: () => push(context, CustomerDetailScreen(customerId: (o['account']['id'] as num).toInt())),
+                            child: Text(context.tr('view_all')),
+                          )
+                        : null,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        KV(context.tr('customer'), c['name']?.toString() ?? '—'),
+                        KV(ar ? 'الجوال' : 'Phone', phone.isEmpty ? '—' : phone),
+                        if ((c['email'] ?? '').toString().isNotEmpty) KV(context.tr('email'), c['email'].toString()),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (phone.isNotEmpty) ActionChip(avatar: const Icon(Icons.call_rounded, size: 18), label: Text(context.tr('call')), onPressed: () => _open('tel:$phone')),
+                            if (phone.isNotEmpty)
+                              ActionChip(
+                                avatar: const Icon(Icons.chat_rounded, size: 18),
+                                label: Text(context.tr('whatsapp')),
+                                onPressed: () => _open('https://wa.me/${phone.replaceAll(RegExp(r'\D'), '')}'),
+                              ),
+                            if ((c['email'] ?? '').toString().isNotEmpty)
+                              ActionChip(avatar: const Icon(Icons.email_outlined, size: 18), label: Text(context.tr('email')), onPressed: () => _open('mailto:${c['email']}')),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  SectionCard(
+                    title: context.tr('address'),
+                    icon: Icons.location_on_outlined,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SelectableText(addrText.isEmpty ? '—' : addrText),
+                        if (o['delivery'] is Map) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Icon(Icons.local_shipping_outlined, size: 18),
+                              const SizedBox(width: 6),
+                              Expanded(child: Text([o['delivery']['label'], o['delivery']['eta']].where((e) => e != null && e.toString().isNotEmpty).join(' · '))),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  SectionCard(
+                    title: '${context.tr('items')} (${items.length})',
+                    icon: Icons.shopping_bag_outlined,
+                    child: Column(
+                      children: [
+                        for (final i in items)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              children: [
+                                NetImage(i['image']?.toString(), size: 48),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        i['name'].toString(),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontWeight: FontWeight.w600),
+                                      ),
+                                      Text(
+                                        [
+                                          if ((i['variant'] ?? '').toString().isNotEmpty) i['variant'],
+                                          if ((i['sku'] ?? '').toString().isNotEmpty) i['sku'],
+                                          '${Fmt.money(i['price'] as num?, ar: ar)} × ${i['qty']}',
+                                        ].join(' · '),
+                                        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                                      ),
+                                      if (i['stock'] != null)
+                                        Text('${context.tr('stock')}: ${i['stock']}', style: TextStyle(fontSize: 11.5, color: Fmt.statusColor((i['stock'] as num) > 0 ? 'completed' : 'cancelled'))),
+                                      _itemSerials(i, extra['${i['id']}'], canSerials),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  Fmt.money(i['total'] as num?, ar: ar),
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const Divider(),
+                        KV(context.tr('subtotal'), Fmt.money(o['subtotal'] as num?, ar: ar)),
+                        if (((o['discount'] as num?) ?? 0) > 0) KV(context.tr('discount'), '- ${Fmt.money(o['discount'] as num?, ar: ar)}'),
+                        KV(context.tr('shipping_fee'), Fmt.money(o['shipping_fee'] as num?, ar: ar)),
+                        KV(context.tr('total'), Fmt.money(o['total'] as num?, ar: ar), bold: true),
+                        KV(
+                          context.tr('payment'),
+                          '${o['payment_label'] ?? o['payment_method']} · ${o['payment_status_ar'] ?? context.l.status(o['payment_status'].toString())}',
+                          valueColor: Fmt.statusColor(o['payment_status'].toString()),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if ((o['notes'] ?? '').toString().isNotEmpty) SectionCard(title: context.tr('customer_notes'), icon: Icons.sticky_note_2_outlined, child: SelectableText(o['notes'].toString())),
+                  if ((o['admin_notes'] ?? '').toString().isNotEmpty)
+                    SectionCard(title: context.tr('admin_notes'), icon: Icons.admin_panel_settings_outlined, child: SelectableText(o['admin_notes'].toString())),
+                  SectionCard(
+                    title: context.tr('timeline'),
+                    icon: Icons.history_rounded,
+                    child: Column(
+                      children: [
+                        for (final h in ((o['timeline'] ?? []) as List).cast<Map>().reversed)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            leading: Icon(Fmt.statusIcon(h['to'].toString()), color: Fmt.statusColor(h['to'].toString())),
+                            title: Text(context.l.status(h['to'].toString()), style: const TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: Text([Fmt.date(h['at'], ar: ar), if (h['admin'] != null) h['admin'], if ((h['note'] ?? '').toString().isNotEmpty) '«${h['note']}»'].join(' · ')),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (((o['emails'] ?? []) as List).isNotEmpty)
+                    SectionCard(
+                      title: ar ? 'الرسائل المرسلة للعميل' : 'Messages sent',
+                      icon: Icons.mark_email_read_outlined,
+                      child: Column(
+                        children: [
+                          for (final e in ((o['emails'] ?? []) as List).cast<Map>().take(10))
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              leading: Icon(e['ok'] == false ? Icons.error_outline : Icons.check_circle_outline, color: e['ok'] == false ? Colors.red : Colors.green),
+                              title: Text('${_channel(e['channel']?.toString(), ar)} · ${_kind(e['kind']?.toString(), ar)}'),
+                              subtitle: Text([Fmt.date(e['at'], ar: ar), if (e['error'] != null) e['error']].join(' · ')),
+                            ),
+                        ],
+                      ),
                     ),
                 ],
-              ),
-            ),
-            if (((o['emails'] ?? []) as List).isNotEmpty)
-              SectionCard(
-                title: ar ? 'الرسائل المرسلة للعميل' : 'Messages sent',
-                icon: Icons.mark_email_read_outlined,
-                child: Column(
-                  children: [
-                    for (final e in ((o['emails'] ?? []) as List).cast<Map>().take(10))
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        leading: Icon(e['ok'] == false ? Icons.error_outline : Icons.check_circle_outline, color: e['ok'] == false ? Colors.red : Colors.green),
-                        title: Text('${_channel(e['channel']?.toString(), ar)} · ${_kind(e['kind']?.toString(), ar)}'),
-                        subtitle: Text([Fmt.date(e['at'], ar: ar), if (e['error'] != null) e['error']].join(' · ')),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      }),
+              );
+            }),
     );
   }
 }

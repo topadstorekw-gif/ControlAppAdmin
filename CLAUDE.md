@@ -110,6 +110,7 @@
     warranty_start/until بنفس id في edit_items) + زر `oi_imei_<id>` (لمن عنده orders_status) ← `editImeiList` ← PUT admin/orders/{id}/serials {items:[{id, serials}]}.
     `editImeiList` (scan_screen.dart، بديل الكاميرا `imeiScanner`) مشترك مع فاتورة الشراء. تعديل المنتج: «مدة الضمان بالأشهر» (`pe_warranty` ← warranty_months 0–240، فارغ = بدون).
     «المنتج الخارق» (بلوكات صفحة المنتج) يبقى من لوحة الويب فقط بطلب المالك.
+  - طلب محذوف (404، مثلاً إشعار قديم لطلب حُذف من اللوحة): OrderDetailScreen يعرض «هذا الطلب انحذف» (`order_gone`) + زر قائمة الطلبات، ويحدّث الأرقام. أرقام الطلبات عشوائية فريدة (OrderNumber).
   - اختبارات: `test/store_sync_test.dart`.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)

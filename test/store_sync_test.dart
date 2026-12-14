@@ -20,7 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
-import 'pos_test.dart' show base, product, sale, sellBoot;
+import 'pos_test.dart' show base, err, product, sale, sellBoot;
 
 /// مزامنة التطبيق مع تحديثات المتجر الأخيرة (ديسمبر 2026)
 void main() {
@@ -1284,5 +1284,16 @@ void main() {
     await tap(t, find.text('حفظ').last);
     final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').single);
     expect(b['warranty_months'], '6');
+  });
+
+  testWidgets('طلب محذوف (إشعار قديم): رسالة «هذا الطلب انحذف» بدل الخطأ', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on('GET', '/api/mobile/admin/orders/7', (_) => err(404, {'message': 'الطلب غير موجود.'}));
+    await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 7)));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('order_gone')), findsOneWidget);
+    expect(find.text('هذا الطلب انحذف'), findsOneWidget);
+    expect(find.byKey(const Key('change_status')), findsNothing);
   });
 }
