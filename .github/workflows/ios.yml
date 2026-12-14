@@ -32,7 +32,7 @@ jobs:
     name: Build IPA
     needs: test
     if: github.event_name != 'pull_request'
-    runs-on: macos-15-intel # معالج Intel: أجهزة Apple Silicon عليها ضغط في GitHub
+    runs-on: macos-15 # Apple Silicon (أجهزة Intel ما توفّرت في GitHub — ديسمبر 2026). لو تأخّر الحجز جرّب macos-15-intel
     timeout-minutes: 60
     env:
       HAS_SIGNING: ${{ secrets.IOS_P12_BASE64 != '' && secrets.IOS_PROFILE_BASE64 != '' }}
