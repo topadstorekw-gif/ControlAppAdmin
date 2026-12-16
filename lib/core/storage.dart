@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,13 +12,51 @@ abstract class AppStorage {
 }
 
 class DeviceStorage implements AppStorage {
-  static const _secure = FlutterSecureStorage(iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device, synchronizable: false));
+  static const _ios = IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device, synchronizable: false);
+
+  /// المكان القديم المشترك: إذا ثبّت نسخة ثانية من التطبيق (شركة ثانية) بنفس شهادة التوقيع،
+  /// كان التطبيقان يقرآن ويمسحان نفس التوكن، فالخروج من واحد يُخرج الثاني.
+  static const _legacy = FlutterSecureStorage(iOptions: _ios);
+  static const _secretKeys = ['token', 'device_id', 'trust_token'];
+
+  Future<FlutterSecureStorage>? _box;
+  Future<FlutterSecureStorage> get _secure => _box ??= _open();
+
+  /// لكل تطبيق مكان خاص في Keychain باسم عشوائي محفوظ في إعدادات التطبيق نفسه (لا تُشارك بين التطبيقات).
+  Future<FlutterSecureStorage> _open() async {
+    final p = await SharedPreferences.getInstance();
+    var ns = p.getString('keychain_ns') ?? '';
+    if (ns.isNotEmpty) {
+      return FlutterSecureStorage(
+        iOptions: IOSOptions(accountName: ns, accessibility: _ios.accessibility, synchronizable: false),
+      );
+    }
+    final upgrade = p.getKeys().isNotEmpty; // تحديث لنسخة مثبتة: ننقل الجلسة حتى لا يحتاج دخول من جديد
+    final r = Random.secure();
+    ns = 'topad_admin_${List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join()}';
+    final box = FlutterSecureStorage(
+      iOptions: IOSOptions(accountName: ns, accessibility: _ios.accessibility, synchronizable: false),
+    );
+    if (upgrade) {
+      for (final k in _secretKeys) {
+        try {
+          final v = await _legacy.read(key: k);
+          if (v != null) await box.write(key: k, value: v);
+        } catch (_) {}
+      }
+    }
+    await p.setString('keychain_ns', ns);
+    return box;
+  }
 
   @override
-  Future<String?> readSecret(String key) => _secure.read(key: key);
+  Future<String?> readSecret(String key) async => (await _secure).read(key: key);
 
   @override
-  Future<void> writeSecret(String key, String? value) => value == null ? _secure.delete(key: key) : _secure.write(key: key, value: value);
+  Future<void> writeSecret(String key, String? value) async {
+    final s = await _secure;
+    value == null ? await s.delete(key: key) : await s.write(key: key, value: value);
+  }
 
   @override
   Future<String?> read(String key) async => (await SharedPreferences.getInstance()).getString(key);
