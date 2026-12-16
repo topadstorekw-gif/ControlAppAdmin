@@ -5,6 +5,17 @@
   (`routes/admin.php`) بتوكن Bearer. التفاصيل في CLAUDE.md داخل مستودع matjari.
 - الوصف الكامل للتطبيق وبنيته في README.md.
 
+## قواعد المالك (اقرأها أول كل محادثة)
+- الريبو الجديد `topadstorekw-gif/FenesiPosAppAdmin` نسخة كاملة من `ControlAppAdmin` (16 ديسمبر 2026). الخادم `topadstorekw-gif/matjari` للقراءة فقط
+  (جلسة أخرى تحدّثه): `git pull` فيه لمعرفة الواجهات الجديدة.
+- commit + push بعد كل ميزة، ورسالة الـ commit فيها `[skip ci]` (حتى لا يُبنى IPA بدون طلب).
+- **أي إصلاح أو تعديل لم يطلبه المالك: اعرضه عليه أولاً وانتظر موافقته** (لا تعدّل من نفسك).
+- لا تحذف ميزات أو إصلاحات سابقة، ولا تُرجع شيئاً من قائمة «محذوف بطلب المالك».
+- الأمان: لا كلمات مرور ولا مفاتيح سرية ولا .env في git، لا خدمات خارجية، ولا تذكر بريد/بيانات المالك في أي خدمة خارجية.
+- IPA فقط عند الطلب: `gh workflow run ios.yml -R <الريبو> --ref main -f runner=<r>` على macos-15 و macos-15-intel و macos-26 معاً (سعة macOS في GitHub
+  أحياناً ناقصة)، أول واحد ينجح يُنزّل من releases (`TopadAdmin-unsigned.ipa`) ويُرسل للمالك، والباقي يُلغى. ملف zip فقط عند الطلب.
+- قبل الـ push: `dart format -l 200 lib test` و `flutter analyze` نظيف و `flutter test` كله ناجح.
+
 ## ما نُفِّذ (ديسمبر 2026)
 - فاتورة PDF (طباعة AirPrint + مشاركة) عبر `ApiClient.getBytes`، و`invoice_warnings`، ونوع السجل `invoice`، ومفتاح `customer_invoice`.
 - شاشة الكوبونات والعروض، صفحة البايو، SEO و Google Shopping، الأقسام، العلامات، الصفحات والفوتر وبانر الرئيسية.
