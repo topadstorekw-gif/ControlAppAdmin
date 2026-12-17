@@ -133,6 +133,11 @@
   - اختبارات: `test/store_sync_test.dart`.
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
+- **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة
+  ويطبع مباشرة: الإيصال 80mm (#rcptFrame ‏/r/… `mm auto`)، A4 (`size: A4`)، ملصقات الباركود (#printArea lbl-*) على الطابعة المختارة لكل نوع (src/preload.js
+  يستبدل window.print؛ window.TopadDesktop). الإعدادات في config.json على الجهاز (أول تشغيل = صفحة الإعدادات؛ الرابط = رابط الدخول السري للوحة، لا يُحفظ في الكود).
+  البناء يدوي فقط: `gh workflow run desktop.yml -R topadstorekw-gif/ControlAppAdmin --ref main` (windows-latest) ← Release ‏desktop-latest ‏TopadStore-Setup.exe.
+  ارفع "version" في desktop/package.json مع كل تحديث. تجربة محلية: `TOPAD_PRINT_PDF=<مجلد> xvfb-run -a node_modules/electron/dist/electron . --no-sandbox` يحفظ الطباعة PDF.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)
 إدارة مكتبة الوسائط (حذف/إعادة تسمية) وإضافة شرائح جديدة للسلايدر (رفع صور المنتج موجود)، أقسام الصفحة الرئيسية، محتوى الصفحات (المحرر).

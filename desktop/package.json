@@ -1,0 +1,41 @@
+{
+  "name": "topad-desktop",
+  "productName": "TopadStore",
+  "version": "1.0.0",
+  "description": "TopadStore — برنامج نقطة البيع ولوحة التحكم للويندوز (طباعة مباشرة للإيصالات والملصقات)",
+  "main": "src/main.js",
+  "author": "TopadStore",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.topadstore.desktop",
+    "productName": "TopadStore",
+    "copyright": "TopadStore",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico",
+      "artifactName": "TopadStore-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "TopadStore",
+      "uninstallDisplayName": "TopadStore",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "runAfterFinish": true
+    }
+  }
+}
