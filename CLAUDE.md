@@ -137,6 +137,13 @@
   ثم يُعاد الطلب بدون X-POS-User. المستعمل: شارة الباركود (`used_barcode_<id>`، ضغطة = نسخ؛ المتجر يضبطه من أول سيريال). الجوال: قائمة الدول في PhoneInput
   دول الخليج فقط `gccCodes` (+ دولة الرقم المحفوظ)، العلم + الاسم؛ صفحة عميل المحل: `PhoneBadge` الرقم المحلي + شارة «🇰🇼 +965» (`pc_phone_badge`، ضغطة = اتصال).
   اختبارات: `test/store_sync2_test.dart`. لم يُنفّذ بطلب المالك: تشغيل/إيقاف رمز البريد وقفل اللوحة (أمان الويب)، قائمة المبيعات المجمّعة باليوم.
+- **تقييم التوصيل و«قيّم طلبك» (17 ديسمبر، متجر matjari 276c8ab/fd03442/a5c7282؛ `lib/screens/delivery_feedback.dart`):** الرئيسية: بطاقة «المتجر» `StoreShortcuts`
+  (تحت «إدارة المحل»، لكل الأدوار، مربعات مثلها: `ss_feedback` تقييم التوصيل، `ss_feedback_bad` توصيل سيئ، و للمالك/المدير `ss_review_push` قيّم طلبك و`ss_customer_push` إشعارات العملاء).
+  الطلبات: إيموجي `delivery_rating` (3 😊 / 2 😐 / 1 😞) بجانب الطلب (`order_fb_<id>`) + `FeedbackSummary` من `delivery_feedback {total, days, 3, 2, 1}` في admin/orders
+  (ضغطة ← DeliveryFeedbackScreen(rating)). صفحة الطلب: `DeliveryFeedbackCard` من `order.delivery_feedback {rating, label, emoji, note, at}`.
+  `DeliveryFeedbackScreen`: الخادم لا يفلتر بالتقييم ← آخر 8 صفحات admin/orders?status=completed بالتوازي ثم فلتر الكل/😊/😐/😞.
+  `ReviewPushScreen`: GET admin/app-push ‏settings.review_request/review_hours ← PUT admin/app-push/settings {enabled, order_status (الحالية، مطلوبة)، review_request, review_hours 1–168}.
+  إشعار التقييم السيئ يصل `review_new` مع order_id ← PushTarget يفتح الطلب (بدون order_id ← التقييمات).
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
 - **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة

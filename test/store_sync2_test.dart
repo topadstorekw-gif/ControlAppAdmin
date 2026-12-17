@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:control_app_admin/screens/delivery_feedback.dart';
+import 'package:control_app_admin/screens/orders_screen.dart';
 import 'package:control_app_admin/screens/pos/pos_core.dart';
 import 'package:control_app_admin/screens/pos/pos_customers_screen.dart';
 import 'package:control_app_admin/screens/pos/pos_hub_screen.dart';
@@ -181,5 +183,133 @@ void main() {
     final badge = find.byKey(const Key('pc_phone_badge'));
     expect(find.descendant(of: badge, matching: find.text('50001234')), findsOneWidget);
     expect(find.descendant(of: badge, matching: find.text('🇰🇼 +965')), findsOneWidget);
+  });
+
+  // ===== تقييم التوصيل و«قيّم طلبك» (متجر matjari 276c8ab / fd03442 / a5c7282) =====
+  Map<String, dynamic> row(int id, int? r) => {
+    'id': id,
+    'number': '${1000 + id}',
+    'status': 'completed',
+    'status_ar': 'مكتمل',
+    'customer': 'عميل $id',
+    'total': 10,
+    'created_at': '2026-12-17T10:00:00Z',
+    'delivery_rating': r,
+  };
+  const sum = {'total': 4, 'days': 30, '3': 2, '2': 1, '1': 1};
+
+  testWidgets('الطلبات: أيقونة تقييم التوصيل بجانب الطلب + ملخص آخر 30 يوماً', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '/api/mobile/admin/orders',
+      (_) => {
+        'orders': [row(1, 3), row(2, 1), row(3, null)],
+        'page': 1,
+        'pages': 1,
+        'total': 3,
+        'delivery_feedback': sum,
+      },
+    );
+    await t.pumpWidget(env.wrap(const OrdersScreen()));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('feedback_summary')), findsOneWidget);
+    expect(find.text('😊 2'), findsOneWidget);
+    expect(find.text('سيئة 25%'), findsOneWidget);
+    expect((t.widget(find.byKey(const Key('order_fb_1'))) as Text).data, '😊');
+    expect((t.widget(find.byKey(const Key('order_fb_2'))) as Text).data, '😞');
+    expect(find.byKey(const Key('order_fb_3')), findsNothing);
+  });
+
+  testWidgets('صفحة الطلب: بطاقة «تقييم التوصيل» مع ملاحظة العميل', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on(
+      'GET',
+      '/api/mobile/admin/orders/5',
+      (_) => {
+        'order': {
+          'id': 5,
+          'number': '1005',
+          'status': 'completed',
+          'total': 30,
+          'address': {},
+          'history': [],
+          'items': [],
+          'delivery_feedback': {'can': false, 'rating': 1, 'label': 'سيئة', 'emoji': '😞', 'note': 'المندوب تأخر ساعتين', 'at': '2026-12-17T19:00:00Z'},
+        },
+      },
+    );
+    await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 5)));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byKey(const Key('order_feedback')), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('تجربة سيئة'), findsOneWidget);
+    expect(find.text('«المندوب تأخر ساعتين»'), findsOneWidget);
+  });
+
+  testWidgets('تقييم التوصيل: يجمع الطلبات المكتملة المقيّمة من الصفحات، وفلتر 😞', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server.on('GET', '/api/mobile/admin/orders', (req) {
+      expect(req.url.queryParameters['status'], 'completed');
+      final p = req.url.queryParameters['page'];
+      return {
+        'orders': p == '1' ? [row(1, 3), row(2, null)] : [row(3, 1), row(4, 2)],
+        'page': int.parse(p!),
+        'pages': 2,
+        'total': 4,
+        'delivery_feedback': sum,
+      };
+    });
+    await t.pumpWidget(env.wrap(const DeliveryFeedbackScreen()));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('fb_order_1')), findsOneWidget);
+    expect(find.byKey(const Key('fb_order_2')), findsNothing); // بدون تقييم
+    expect(find.byKey(const Key('fb_order_3')), findsOneWidget);
+    expect(find.byKey(const Key('fb_order_4')), findsOneWidget);
+    await tap(t, find.byKey(const Key('fb_sum_1')));
+    expect(find.byKey(const Key('fb_order_3')), findsOneWidget);
+    expect(find.byKey(const Key('fb_order_1')), findsNothing);
+    expect(find.byKey(const Key('fb_order_4')), findsNothing);
+  });
+
+  testWidgets('«قيّم طلبك»: إيقاف وتغيير المدة يحفظ مع إعدادات الإشعارات الحالية', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    env.server
+      ..on(
+        'GET',
+        '/api/mobile/admin/app-push',
+        (_) => {
+          'settings': {'enabled': true, 'order_status': false, 'review_request': true, 'review_hours': 24},
+          'notifications': [],
+        },
+      )
+      ..on('PUT', '/api/mobile/admin/app-push/settings', (_) => {'message': 'تم الحفظ'});
+    await t.pumpWidget(env.wrap(const ReviewPushScreen()));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('rp_hours')), findsOneWidget);
+    await tap(t, find.byKey(const Key('rp_switch')));
+    await tap(t, find.byKey(const Key('rp_h_48')));
+    await tap(t, find.byKey(const Key('rp_save')));
+    expect(env.server.bodyOf(env.server.calls('PUT', '/api/mobile/admin/app-push/settings').single), {'enabled': true, 'order_status': false, 'review_request': false, 'review_hours': 48});
+  });
+
+  testWidgets('الرئيسية: بطاقة «المتجر» بمربعات الاختصار (المالك 4، الموظف 2)', (t) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    await t.pumpWidget(env.wrap(const Scaffold(body: StoreShortcuts())));
+    await t.pumpAndSettle();
+    for (final k in ['feedback', 'feedback_bad', 'review_push', 'customer_push']) {
+      expect(find.byKey(Key('ss_$k')), findsOneWidget);
+    }
+    expect(find.text('تقييم التوصيل'), findsOneWidget);
+    expect(find.text('قيّم طلبك'), findsOneWidget);
+    final staff = TestEnv(role: 'staff');
+    await t.pumpWidget(staff.wrap(const Scaffold(body: StoreShortcuts())));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('ss_feedback')), findsOneWidget);
+    expect(find.byKey(const Key('ss_review_push')), findsNothing);
   });
 }

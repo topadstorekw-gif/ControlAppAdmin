@@ -15,6 +15,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'customers_screen.dart';
+import 'delivery_feedback.dart';
 import 'home_shell.dart';
 import 'order_edit_screen.dart';
 import 'order_origin.dart';
@@ -199,6 +200,18 @@ class _OrdersScreenState extends State<OrdersScreen> {
               );
             },
           ),
+          // «تجربة التوصيل» آخر 30 يوماً — ضغطة تفتح الطلبات المقيّمة
+          ListenableBuilder(
+            listenable: ctl,
+            builder: (context, _) {
+              final fb = ctl.meta['delivery_feedback'];
+              if (fb is! Map || ((fb['total'] as num?) ?? 0) == 0) return const SizedBox.shrink();
+              return FeedbackSummary(
+                summary: fb,
+                onPick: (k) => push(context, DeliveryFeedbackScreen(rating: k)),
+              );
+            },
+          ),
           // الدفع: مدفوعة أو مستحقة على العميل
           FilterChips(
             key: const Key('pay_filter'),
@@ -279,6 +292,12 @@ class OrderTile extends StatelessWidget {
                       children: [
                         Expanded(child: Text('${Fmt.countryFlag(o['country']?.toString())} ${o['customer'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis)),
                         ChannelBadge(order: o),
+                        // تقييم التوصيل من العميل (😊/😐/😞)
+                        if (feedbackEmoji[(o['delivery_rating'] as num?)?.toInt()] != null)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(start: 6),
+                            child: Text(feedbackEmoji[(o['delivery_rating'] as num).toInt()]!, key: Key('order_fb_${o['id']}'), style: const TextStyle(fontSize: 16)),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -735,6 +754,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                     ShipmentCard(order: o, onEdit: _editShipment, canEdit: s.can('orders_status')),
                   if (o['delivery_cost'] is Map) _DeliveryCostCard(dc: Map<String, dynamic>.from(o['delivery_cost'] as Map), onSave: _saveDeliveryCost),
                   if (o['origin'] is Map) OriginCard(origin: Map<String, dynamic>.from(o['origin'] as Map)),
+                  if (o['delivery_feedback'] is Map && o['delivery_feedback']['rating'] != null) DeliveryFeedbackCard(fb: Map<String, dynamic>.from(o['delivery_feedback'] as Map)),
                   SectionCard(
                     title: context.tr('customer'),
                     icon: Icons.person_outline_rounded,

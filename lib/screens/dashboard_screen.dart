@@ -15,6 +15,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'pos/sales_screen.dart';
 import 'home_shell.dart';
+import 'delivery_feedback.dart';
 import 'orders_screen.dart';
 import 'pos/pos_hub_screen.dart';
 import 'products_screen.dart';
@@ -123,6 +124,8 @@ class _DashboardScreenState extends State<DashboardScreen> with Loader {
                 storeDue: d['store_due'] as num?,
               ),
             if (s.role == 'owner' || s.role == 'manager') PosShortcuts(onReturn: reload),
+            // اختصارات المتجر: تقييم التوصيل، التوصيل السيئ، «قيّم طلبك»، إشعارات العملاء
+            StoreShortcuts(onReturn: reload),
             FadeSlideIn(
               index: 3,
               child: Padding(

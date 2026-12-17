@@ -147,6 +147,9 @@ class PushTarget {
         final sid = id('sale_id');
         return PushTarget(0, sid == null ? null : 'sale', sid);
       case 'review_new':
+        // تقييم توصيل سيئ 😞 يصل بنفس النوع ومعه order_id ← يفتح الطلب نفسه
+        final ro = id('order_id');
+        if (ro != null) return PushTarget(1, 'order', ro);
         return const PushTarget(4, 'reviews');
       default:
         return const PushTarget(0, null);
