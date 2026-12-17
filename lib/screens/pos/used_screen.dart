@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
@@ -169,6 +170,19 @@ class _UsedDevicesScreenState extends State<UsedDevicesScreen> with Loader {
                     ),
                     const SizedBox(height: 2),
                     if (wm > 0) Padding(padding: const EdgeInsets.only(bottom: 2), child: _sn('🛡️ ضمان ${warrantyText(wm)}', Brand.purple)),
+                    // الباركود (يضبطه المتجر من أول سيريال) — ضغطة تنسخه
+                    if ((x['barcode'] ?? '').toString().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: InkWell(
+                          key: Key('used_barcode_${x['id']}'),
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: x['barcode'].toString()));
+                            toast('تم نسخ الباركود');
+                          },
+                          child: _sn('▮▯▮ باركود ${x['barcode']}', Brand.navy),
+                        ),
+                      ),
                     Text(
                       [if ((x['ram'] ?? '').toString().isNotEmpty) 'رام ${x['ram']}', 'الكمية $stock', if (x['cost'] != null) 'الشراء ${moneyShort(x['cost'])}', x['date'] ?? ''].join(' · '),
                       style: TextStyle(fontSize: 12, color: cs.outline),

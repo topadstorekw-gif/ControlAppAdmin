@@ -343,6 +343,64 @@ class _CapitalProductsState extends State<CapitalProducts> with Loader, Automati
     );
   }
 
+  /// «جرد المخزون» PDF (GET reports/stocktake.pdf): A4 طولي أو عرضي، أسود فقط، بنفس فلتر وبحث التبويب — طباعة أو مشاركة
+  Future<void> _stocktake(String search) async {
+    var orientation = 'portrait';
+    final act = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('جرد المخزون PDF', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                const SizedBox(height: 4),
+                Text(
+                  'المنتج، SKU، الكمية، سعر الشراء، سعر البيع ورأس المال — ${kind == 'used' ? 'الأجهزة المستعملة' : (kind == 'new' ? 'المنتجات' : 'الكل')}${search.trim().isEmpty ? '' : ' · بحث: ${search.trim()}'}',
+                  style: TextStyle(color: Theme.of(c).colorScheme.outline, fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+                SegmentedButton<String>(
+                  key: const Key('st_orientation'),
+                  segments: const [
+                    ButtonSegment(value: 'portrait', label: Text('A4 طولي'), icon: Icon(Icons.crop_portrait_rounded)),
+                    ButtonSegment(value: 'landscape', label: Text('A4 عرضي'), icon: Icon(Icons.crop_landscape_rounded)),
+                  ],
+                  selected: {orientation},
+                  onSelectionChanged: (v) => set(() => orientation = v.first),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(key: const Key('st_print'), onPressed: () => Navigator.pop(c, 'print'), icon: const Icon(Icons.print_rounded), label: const Text('طباعة')),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(key: const Key('st_share'), onPressed: () => Navigator.pop(c, 'share'), icon: const Icon(Icons.ios_share_rounded), label: const Text('مشاركة')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (act == null || !mounted) return;
+    await Pos.pdf(
+      context,
+      'reports/stocktake.pdf',
+      'stocktake-${today()}.pdf',
+      print: act == 'print',
+      query: {'orientation': orientation, 'kind': kind, if (search.trim().isNotEmpty) 'q': search.trim()},
+    );
+  }
+
   /// بطاقة منتج: الاسم ثم ثلاث خانات واضحة: الكمية × سعر الشراء = المجموع
   Widget _card(Map i, num grand, int k) {
     final cs = Theme.of(context).colorScheme;
@@ -489,6 +547,19 @@ class _CapitalProductsState extends State<CapitalProducts> with Loader, Automati
                           options: [('all', 'الكل', null), ('new', 'المنتجات', null), ('used', 'الأجهزة المستعملة', null)],
                           onChanged: (v) => setState(() => kind = v),
                         ),
+                      // ملف «جرد المخزون» PDF بنفس الفلتر والبحث
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            key: const Key('cp_stocktake'),
+                            onPressed: () => _stocktake(q),
+                            icon: const Icon(Icons.picture_as_pdf_rounded),
+                            label: const Text('جرد المخزون PDF'),
+                          ),
+                        ),
+                      ),
                       if (n(d['missing_cost']) > 0) _warn('${d['missing_cost']} منتج بدون سعر شراء — مجموعه 0 ورأس المال أقل من الحقيقة. أضف سعر الشراء من صفحة المنتجات.'),
                       if (items.isEmpty)
                         const Padding(

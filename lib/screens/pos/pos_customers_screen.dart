@@ -322,7 +322,17 @@ class _PosCustomerScreenState extends State<PosCustomerScreen> with Loader {
             SectionCard(
               child: Column(
                 children: [
-                  KV('الجوال', c['phone']?.toString() ?? ''),
+                  // الجوال: الرقم المحلي + شارة رمز الدولة
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Text('الجوال', style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+                        const Spacer(),
+                        PhoneBadge(c['phone']?.toString() ?? '', key: const Key('pc_phone_badge')),
+                      ],
+                    ),
+                  ),
                   if ((c['email'] ?? '').toString().isNotEmpty) KV('البريد', c['email'].toString()),
                   if ((c['address'] ?? '').toString().isNotEmpty) KV('العنوان', c['address'].toString()),
                   if ((c['notes'] ?? '').toString().isNotEmpty) KV('ملاحظات', c['notes'].toString()),

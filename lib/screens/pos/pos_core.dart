@@ -4,12 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/nav.dart';
+import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 
@@ -43,12 +45,14 @@ class Pos {
   /// نافذة رمز الكاشير: POST pin/login {pin, device} ← {token, user}
   static Future<bool> askPin(BuildContext context) async {
     final api = apiOf(context);
+    final owner = context.read<Session>().role == 'owner';
     final r = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _PinDialog(api: api),
+      builder: (_) => _PinDialog(api: api, owner: owner),
     );
     if (r == null) return false;
+    if (r['reset'] == true) return true; // المالك أوقف «الرمز الإلزامي» فيُعاد الطلب بدون رمز
     api.extraHeaders['X-POS-User'] = r['token'].toString();
     final u = r['user'] is Map ? r['user'] as Map : const {};
     cashier = u['name']?.toString();
@@ -135,9 +139,10 @@ List<Map<String, dynamic>> listOf(dynamic v) => v is List ? v.whereType<Map>().m
 Map<String, dynamic> mapOf(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : {};
 
 class _PinDialog extends StatefulWidget {
-  const _PinDialog({required this.api});
+  const _PinDialog({required this.api, this.owner = false});
 
   final ApiClient api;
+  final bool owner;
 
   @override
   State<_PinDialog> createState() => _PinDialogState();
@@ -165,6 +170,65 @@ class _PinDialogState extends State<_PinDialog> {
         busy = false;
       });
     }
+  }
+
+  /// المالك نسي رموز الكاشير: كلمة مرور لوحة التحكم ← POST pin/reset يوقف «رمز الكاشير الإلزامي»
+  Future<void> _forgot() async {
+    final pass = TextEditingController();
+    String? err;
+    var sending = false;
+    final res = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('نسيت رمز الكاشير؟'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('اكتب كلمة مرور لوحة التحكم، ويتوقف «رمز الكاشير الإلزامي». بعدها اضبط رموزاً جديدة من إعدادات المحل ← الكاشيرية.'),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('pin_reset_pass'),
+                controller: pass,
+                obscureText: true,
+                autofocus: true,
+                decoration: InputDecoration(labelText: 'كلمة مرور لوحة التحكم', errorText: err),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+            FilledButton(
+              key: const Key('pin_reset_ok'),
+              onPressed: sending
+                  ? null
+                  : () async {
+                      if (pass.text.isEmpty) return;
+                      set(() {
+                        sending = true;
+                        err = null;
+                      });
+                      try {
+                        final r = await widget.api.post(Pos.path('pin/reset'), {'password': pass.text});
+                        if (c.mounted) Navigator.pop(c, r);
+                      } on ApiException catch (e) {
+                        set(() {
+                          sending = false;
+                          err = e.fields?['password'] is List ? (e.fields!['password'] as List).first.toString() : e.message;
+                        });
+                      }
+                    },
+              child: const Text('إيقاف الرمز'),
+            ),
+          ],
+        ),
+      ),
+    );
+    // لا dispose هنا: النافذة ما زالت تُغلق (حركة الخروج) وتستخدم الحقل
+    if (res == null || !mounted) return;
+    toast(res['message']?.toString() ?? 'تم إيقاف رمز الكاشير الإلزامي.');
+    Navigator.pop(context, {'reset': true});
   }
 
   void _tap(String d) {
@@ -234,7 +298,10 @@ class _PinDialogState extends State<_PinDialog> {
           ],
         ),
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء'))],
+      actions: [
+        if (widget.owner) TextButton(key: const Key('pin_forgot'), onPressed: busy ? null : _forgot, child: const Text('نسيت الرمز؟')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+      ],
     );
   }
 }
@@ -474,6 +541,9 @@ const countryCodes = [
   ('1', '🇺🇸', 'أمريكا/كندا', 10),
 ];
 
+/// قائمة اختيار الدولة: دول الخليج فقط (مثل لوحة التحكم)، والقائمة الكاملة تبقى لقراءة الأرقام المحفوظة
+const gccCodes = ['965', '966', '971', '973', '974', '968'];
+
 /// يقسم رقماً دولياً محفوظاً (965xxxxxxxx) إلى (رمز الدولة، الرقم المحلي)
 (String, String) splitPhone(String? full) {
   final d = (full ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^00'), '');
@@ -545,16 +615,12 @@ class _PhoneInputState extends State<PhoneInput> {
         height: MediaQuery.of(c).size.height * .6,
         child: ListView(
           children: [
-            for (final x in countryCodes)
+            // الخليج فقط (العلم + اسم الدولة)، ورقم محفوظ من دولة أخرى تظهر دولته معها
+            for (final x in countryCodes.where((x) => gccCodes.contains(x.$1) || x.$1 == cc))
               ListTile(
                 key: Key('cc_${x.$1}'),
                 leading: Text(x.$2, style: const TextStyle(fontSize: 24)),
                 title: Text(x.$3),
-                trailing: Text(
-                  '+${x.$1}',
-                  textDirection: TextDirection.ltr,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
                 selected: x.$1 == cc,
                 onTap: () => Navigator.pop(c, x.$1),
               ),
@@ -600,6 +666,43 @@ class _PhoneInputState extends State<PhoneInput> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// الجوال للعرض: الرقم المحلي + شارة رمز الدولة بجانبه (ضغطة = اتصال)
+class PhoneBadge extends StatelessWidget {
+  const PhoneBadge(this.phone, {super.key});
+
+  final String phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = splitPhone(phone);
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    final known = p.$2.isNotEmpty && digits.startsWith(p.$1);
+    final flag = countryCodes.where((x) => x.$1 == p.$1).firstOrNull?.$2 ?? '';
+    return InkWell(
+      onTap: digits.isEmpty ? null : () => launchUrl(Uri.parse('tel:+$digits')),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          children: [
+            Text(
+              known ? p.$2 : '+$digits',
+              style: const TextStyle(fontWeight: FontWeight.w700, color: Brand.teal),
+            ),
+            if (known)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(6)),
+                child: Text('$flag +${p.$1}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+              ),
+          ],
         ),
       ),
     );
