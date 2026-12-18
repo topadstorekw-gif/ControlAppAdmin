@@ -150,6 +150,12 @@
   من `order.courier_out {ready, devices, sent_at, pickup}`؛ تختفي للاستلام من المحل والمكتمل/الملغي/المسترجع، والزر `courier_send` معطّل إذا الإشعارات مطفية
   أو العميل بدون تطبيق (devices=0) أو الموظف staff (مثل الويب) ← POST admin/orders/{id}/courier-out ← {order, ok, message} (422/429 رسالة). 
   لم يُنفّذ بقرار المالك: الحسابات المحذوفة (admin/deleted-customers)، تنبيه «مطابق لحساب محذوف» (fraud)، إعداد الدخول بواتساب.
+- **أسئلة المنتجات (18 ديسمبر، طلب المالك):** `lib/screens/questions_screen.dart` ‏`QuestionsScreen` (مثل الويب dashboard-questions.js): GET admin/questions?status=pending|published|hidden|all&q&page
+  ({questions[{id, name, question, answer, status, created_at, answered_at, product, product_id, customer}], counts, pages, enabled}) + فلتر `qa_filter` + بحث + تنبيه `qa_off` إذا enabled=false.
+  بطاقة `qa_<id>`: «رد ونشر»/«تعديل الجواب» (`qa_answer_btn_<id>` ← `answerDialog` ‏`qa_answer`/`qa_answer_ok`، الفارغ مرفوض) ← PUT admin/questions/{id} {answer} (ينشر ويرسل إشعار للعميل)،
+  `qa_hide_<id>` {status: hidden}، `qa_show_<id>` (المخفي اللي له جواب) {status: published}، `qa_delete_<id>` بعد تأكيد ← DELETE. اسم المنتج يفتح ProductDetailScreen. لكل الأدوار.
+  مربع `ss_questions` في بطاقة «المتجر» (StoreShortcuts صار Stateful) مع رقم بانتظار الرد `ss_questions_count` (counts.pending، يتحدث بعد الرجوع).
+  الخادم لا يرسل إشعاراً للإدارة عند سؤال جديد (يحتاج إضافة في matjari).
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
 - **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة

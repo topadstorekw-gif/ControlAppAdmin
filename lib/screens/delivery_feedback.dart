@@ -8,6 +8,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'orders_screen.dart';
+import 'questions_screen.dart';
 import 'settings/customer_push_screen.dart';
 
 /// «كيف كانت تجربة التوصيل؟» — العميل يقيّم من تطبيق المتجر بعد اكتمال الطلب: 3 ممتازة 😊، 2 عادية 😐، 1 سيئة 😞
@@ -314,13 +315,36 @@ class _ReviewPushScreenState extends State<ReviewPushScreen> with Loader {
 }
 
 /// بطاقة «المتجر» في الرئيسية: مربعات اختصار مثل «إدارة المحل»
-class StoreShortcuts extends StatelessWidget {
+class StoreShortcuts extends StatefulWidget {
   const StoreShortcuts({super.key, this.onReturn});
 
   final VoidCallback? onReturn;
 
   @override
+  State<StoreShortcuts> createState() => _StoreShortcutsState();
+}
+
+class _StoreShortcutsState extends State<StoreShortcuts> {
+  /// أسئلة المنتجات بانتظار الرد (رقم على مربع «أسئلة المنتجات»)
+  int pendingQuestions = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCounts();
+  }
+
+  Future<void> _loadCounts() async {
+    try {
+      final r = await apiOf(context).get('admin/questions', {'status': 'pending', 'page': 1});
+      final n = ((r['counts'] ?? {}) as Map)['pending'];
+      if (mounted) setState(() => pendingQuestions = n is num ? n.toInt() : 0);
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final onReturn = widget.onReturn;
     final s = context.watch<Session>();
     final manage = s.role == 'owner' || s.role == 'manager';
     final cs = Theme.of(context).colorScheme;
@@ -329,6 +353,7 @@ class StoreShortcuts extends StatelessWidget {
       ('feedback_bad', const Text('😞', style: TextStyle(fontSize: 22)), 'توصيل سيئ', Brand.red, () => const DeliveryFeedbackScreen(rating: 1)),
       if (manage) ('review_push', const Icon(Icons.star_rate_rounded, color: Brand.amber, size: 26), 'قيّم طلبك', Brand.amber, () => const ReviewPushScreen()),
       if (manage) ('customer_push', const Icon(Icons.campaign_rounded, color: Brand.blue, size: 24), 'إشعارات العملاء', Brand.blue, () => const CustomerPushScreen()),
+      ('questions', const Icon(Icons.forum_rounded, color: Brand.teal, size: 24), 'أسئلة المنتجات', Brand.teal, () => const QuestionsScreen()),
     ];
     return Card(
       key: const Key('store_shortcuts'),
@@ -362,6 +387,7 @@ class StoreShortcuts extends StatelessWidget {
                     onTap: () async {
                       await push(context, page());
                       onReturn?.call();
+                      _loadCounts();
                     },
                     child: Column(
                       children: [
@@ -371,7 +397,9 @@ class StoreShortcuts extends StatelessWidget {
                           height: 46,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(color: color.withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
-                          child: icon,
+                          child: key == 'questions' && pendingQuestions > 0
+                              ? Badge(key: const Key('ss_questions_count'), label: Text('$pendingQuestions'), offset: const Offset(10, -10), child: icon)
+                              : icon,
                         ),
                         const SizedBox(height: 6),
                         Text(

@@ -7,6 +7,7 @@ import 'package:control_app_admin/screens/pos/pos_customers_screen.dart';
 import 'package:control_app_admin/screens/pos/pos_hub_screen.dart';
 import 'package:control_app_admin/screens/pos/reports_screen.dart';
 import 'package:control_app_admin/screens/pos/used_screen.dart';
+import 'package:control_app_admin/screens/questions_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -301,7 +302,7 @@ void main() {
     final env = TestEnv(role: 'owner');
     await t.pumpWidget(env.wrap(const Scaffold(body: StoreShortcuts())));
     await t.pumpAndSettle();
-    for (final k in ['feedback', 'feedback_bad', 'review_push', 'customer_push']) {
+    for (final k in ['feedback', 'feedback_bad', 'review_push', 'customer_push', 'questions']) {
       expect(find.byKey(Key('ss_$k')), findsOneWidget);
     }
     expect(find.text('تقييم التوصيل'), findsOneWidget);
@@ -310,6 +311,7 @@ void main() {
     await t.pumpWidget(staff.wrap(const Scaffold(body: StoreShortcuts())));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('ss_feedback')), findsOneWidget);
+    expect(find.byKey(const Key('ss_questions')), findsOneWidget);
     expect(find.byKey(const Key('ss_review_push')), findsNothing);
   });
 
@@ -386,6 +388,97 @@ void main() {
       await open(order(), role: 'staff');
       expect(find.byKey(const Key('courier_out')), findsOneWidget);
       expect(btn().onPressed, isNull);
+    });
+  });
+
+  group('أسئلة المنتجات', () {
+    Map<String, dynamic> qn(int id, {String status = 'pending', String? answer}) => {
+      'id': id,
+      'name': 'أبو محمد',
+      'question': 'هل يدعم الشحن السريع؟',
+      'answer': answer,
+      'status': status,
+      'created_at': '2026-12-18T09:00:00Z',
+      'answered_at': answer == null ? null : '2026-12-18T10:00:00Z',
+      'product': 'آيفون 16 برو',
+      'slug': 'iphone-16-pro',
+      'customer': 'محمد',
+      'customer_email': 'm@x.test',
+      'product_id': 3,
+    };
+
+    testWidgets('مربع «أسئلة المنتجات» يعرض عدد الأسئلة بانتظار الرد ويفتح الشاشة', (t) async {
+      await phone(t);
+      final env = TestEnv(role: 'staff');
+      env.server.on(
+        'GET',
+        '/api/mobile/admin/questions',
+        (_) => {
+          'questions': [qn(1)],
+          'total': 1,
+          'pages': 1,
+          'page': 1,
+          'counts': {'pending': 3, 'published': 5, 'hidden': 0},
+          'enabled': true,
+        },
+      );
+      await t.pumpWidget(env.wrap(const Scaffold(body: StoreShortcuts())));
+      await t.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const Key('ss_questions_count')), matching: find.text('3')), findsOneWidget);
+      await tap(t, find.byKey(const Key('ss_questions')));
+      expect(find.text('أسئلة المنتجات'), findsWidgets);
+      expect(find.byKey(const Key('qa_1')), findsOneWidget);
+      expect(find.text('س: هل يدعم الشحن السريع؟'), findsOneWidget);
+      expect(env.server.calls('GET', '/api/mobile/admin/questions').last.url.queryParameters['status'], 'pending');
+    });
+
+    testWidgets('الرد ينشر السؤال، والإخفاء والحذف، والفلتر، وتنبيه الأسئلة المطفية', (t) async {
+      await phone(t);
+      final env = TestEnv(role: 'owner');
+      var answered = false;
+      env.server.on('GET', '/api/mobile/admin/questions', (r) {
+        final st = r.url.queryParameters['status'];
+        final rows = st == 'hidden' ? [qn(2, status: 'hidden', answer: 'نعم')] : [answered ? qn(1, status: 'published', answer: 'نعم خلال ساعتين') : qn(1)];
+        return {
+          'questions': rows,
+          'total': 1,
+          'pages': 1,
+          'page': 1,
+          'counts': {'pending': answered ? 0 : 1, 'published': 0, 'hidden': 1},
+          'enabled': false,
+        };
+      });
+      env.server.on('PUT', '/api/mobile/admin/questions/1', (r) {
+        answered = true;
+        return {'message': 'تم نشر الرد.', 'question': qn(1, status: 'published', answer: 'نعم خلال ساعتين')};
+      });
+      env.server.on('PUT', '/api/mobile/admin/questions/2', (_) => {'message': 'تم الحفظ.'});
+      env.server.on('DELETE', '/api/mobile/admin/questions/2', (_) => {'message': 'تم حذف السؤال.'});
+      await t.pumpWidget(env.wrap(const QuestionsScreen()));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('qa_off')), findsOneWidget);
+
+      // الرد الفارغ ما ينرسل
+      await tap(t, find.byKey(const Key('qa_answer_btn_1')));
+      await tap(t, find.byKey(const Key('qa_answer_ok')));
+      expect(env.server.calls('PUT', '/api/mobile/admin/questions/1'), isEmpty);
+      await t.enterText(find.byKey(const Key('qa_answer')), 'نعم خلال ساعتين');
+      await tap(t, find.byKey(const Key('qa_answer_ok')));
+      expect(env.server.bodyOf(env.server.calls('PUT', '/api/mobile/admin/questions/1').single), {'answer': 'نعم خلال ساعتين'});
+      expect(find.byKey(const Key('qa_reply_1')), findsOneWidget);
+      expect(find.text('تعديل الجواب'), findsOneWidget);
+
+      // المخفي: إظهار + حذف بعد التأكيد
+      await tap(t, find.text('مخفي  1', skipOffstage: false));
+      expect(find.byKey(const Key('qa_2')), findsOneWidget);
+      expect(find.byKey(const Key('qa_hide_2')), findsNothing);
+      await tap(t, find.byKey(const Key('qa_show_2')));
+      expect(env.server.bodyOf(env.server.calls('PUT', '/api/mobile/admin/questions/2').single), {'status': 'published'});
+      await tap(t, find.byKey(const Key('qa_delete_2')));
+      expect(find.text('حذف هذا السؤال نهائياً؟'), findsOneWidget);
+      await tap(t, find.text('حذف').last);
+      expect(env.server.calls('DELETE', '/api/mobile/admin/questions/2').length, 1);
+      await t.pump(const Duration(seconds: 5));
     });
   });
 }
