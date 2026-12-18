@@ -146,6 +146,10 @@
   `DeliveryFeedbackScreen`: الخادم لا يفلتر بالتقييم ← آخر 8 صفحات admin/orders?status=completed بالتوازي ثم فلتر الكل/😊/😐/😞.
   `ReviewPushScreen`: GET admin/app-push ‏settings.review_request/review_hours ← PUT admin/app-push/settings {enabled, order_status (الحالية، مطلوبة)، review_request, review_hours 1–168}.
   إشعار التقييم السيئ يصل `review_new` مع order_id ← PushTarget يفتح الطلب (بدون order_id ← التقييمات).
+- **«🛵 المندوب طالع لك» (18 ديسمبر، متجر matjari f52b966؛ المالك طلب رقم 1 فقط):** بطاقة `CourierOutCard` (delivery_feedback.dart) أعلى صفحة الطلب
+  من `order.courier_out {ready, devices, sent_at, pickup}`؛ تختفي للاستلام من المحل والمكتمل/الملغي/المسترجع، والزر `courier_send` معطّل إذا الإشعارات مطفية
+  أو العميل بدون تطبيق (devices=0) أو الموظف staff (مثل الويب) ← POST admin/orders/{id}/courier-out ← {order, ok, message} (422/429 رسالة). 
+  لم يُنفّذ بقرار المالك: الحسابات المحذوفة (admin/deleted-customers)، تنبيه «مطابق لحساب محذوف» (fraud)، إعداد الدخول بواتساب.
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
 - **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة

@@ -750,6 +750,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                       ),
                     ),
                   ),
+                  if (CourierOutCard.visible(o)) CourierOutCard(order: o, onSent: _apply),
                   if (o['shipment'] is Map || const ['processing', 'shipped', 'completed'].contains(o['status']) || o['carriers'] is List)
                     ShipmentCard(order: o, onEdit: _editShipment, canEdit: s.can('orders_status')),
                   if (o['delivery_cost'] is Map) _DeliveryCostCard(dc: Map<String, dynamic>.from(o['delivery_cost'] as Map), onSave: _saveDeliveryCost),

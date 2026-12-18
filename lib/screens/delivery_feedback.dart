@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/api_client.dart';
 import '../core/format.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
@@ -387,6 +388,82 @@ class StoreShortcuts extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// «🛵 المندوب طالع لك» في صفحة الطلب: إشعار لتطبيق العميل لحظة خروج المندوب ← POST admin/orders/{id}/courier-out
+/// (يظهر لطلب التوصيل المفتوح فقط، مثل لوحة الويب #orCourier؛ الإرسال لغير الموظف staff)
+class CourierOutCard extends StatefulWidget {
+  const CourierOutCard({super.key, required this.order, required this.onSent});
+
+  final Map<String, dynamic> order;
+  final void Function(Map<String, dynamic> r) onSent;
+
+  static bool visible(Map<String, dynamic> o) => o['courier_out'] is Map && o['courier_out']['pickup'] != true && !const ['cancelled', 'refunded', 'completed'].contains(o['status']);
+
+  @override
+  State<CourierOutCard> createState() => _CourierOutCardState();
+}
+
+class _CourierOutCardState extends State<CourierOutCard> {
+  bool busy = false;
+
+  Future<void> _send() async {
+    setState(() => busy = true);
+    try {
+      final r = await apiOf(context).post('admin/orders/${widget.order['id']}/courier-out', {});
+      toast(r['message']?.toString() ?? 'تم الإرسال', error: r['ok'] == false);
+      widget.onSent(r);
+    } on ApiException catch (e) {
+      toast(e.message, error: true);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Map<String, dynamic>.from(widget.order['courier_out'] as Map);
+    final cs = Theme.of(context).colorScheme;
+    final ready = c['ready'] == true;
+    final devices = (c['devices'] as num?)?.toInt() ?? 0;
+    final sent = c['sent_at'];
+    final canSend = context.read<Session>().role != 'staff' && ready && devices > 0;
+    final hint = !ready
+        ? 'إشعارات التطبيق غير مفعّلة — فعّلها من «إشعارات التطبيق».'
+        : devices == 0
+        ? 'العميل لا يستخدم تطبيق المتجر، فلا يمكن إرسال الإشعار له.'
+        : 'اضغط عند خروج المندوب ليصل العميل إشعار على جواله: «طلبك في الطريق إليك الآن».';
+    return SectionCard(
+      key: const Key('courier_out'),
+      title: '🛵 المندوب طالع لك',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (sent != null && ready && devices > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '✓ أُرسل ${Fmt.date(sent)}',
+                key: const Key('courier_sent'),
+                style: const TextStyle(color: Brand.green, fontWeight: FontWeight.w800),
+              ),
+            ),
+          Text(
+            hint,
+            key: const Key('courier_hint'),
+            style: TextStyle(color: cs.outline, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            key: const Key('courier_send'),
+            onPressed: canSend && !busy ? _send : null,
+            icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.delivery_dining_rounded),
+            label: Text(sent != null ? 'إرسال مرة ثانية' : 'إرسال «المندوب طالع لك»'),
+          ),
+        ],
       ),
     );
   }

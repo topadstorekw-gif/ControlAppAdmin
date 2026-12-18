@@ -312,4 +312,80 @@ void main() {
     expect(find.byKey(const Key('ss_feedback')), findsOneWidget);
     expect(find.byKey(const Key('ss_review_push')), findsNothing);
   });
+
+  group('«المندوب طالع لك»', () {
+    Map<String, dynamic> order({String status = 'processing', Map? co}) => {
+      'id': 7,
+      'number': '1007',
+      'status': status,
+      'total': 30,
+      'address': {},
+      'history': [],
+      'items': [],
+      'courier_out': co ?? {'ready': true, 'devices': 2, 'sent_at': null, 'pickup': false},
+    };
+
+    testWidgets('الإرسال يحدّث البطاقة: «أُرسل» و«إرسال مرة ثانية»', (t) async {
+      await phone(t);
+      final env = TestEnv(role: 'owner');
+      env.server.on('GET', '/api/mobile/admin/orders/7', (_) => {'order': order()});
+      env.server.on(
+        'POST',
+        '/api/mobile/admin/orders/7/courier-out',
+        (_) => {
+          'order': order(co: {'ready': true, 'devices': 2, 'sent_at': '2026-12-18T10:00:00Z', 'pickup': false}),
+          'ok': true,
+          'message': 'وصل إشعار «المندوب طالع لك» إلى جوال العميل.',
+        },
+      );
+      await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 7)));
+      await t.pumpAndSettle();
+      expect(find.text('إرسال «المندوب طالع لك»'), findsOneWidget);
+      expect(find.byKey(const Key('courier_sent')), findsNothing);
+      await tap(t, find.byKey(const Key('courier_send')));
+      expect(env.server.calls('POST', '/api/mobile/admin/orders/7/courier-out').length, 1);
+      expect(find.byKey(const Key('courier_sent')), findsOneWidget);
+      expect(find.text('إرسال مرة ثانية'), findsOneWidget);
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('خطأ الخادم (انتظر دقيقتين) يظهر ولا يتغير شي', (t) async {
+      await phone(t);
+      final env = TestEnv(role: 'owner');
+      env.server.on('GET', '/api/mobile/admin/orders/7', (_) => {'order': order()});
+      env.server.on('POST', '/api/mobile/admin/orders/7/courier-out', (_) => err(429, {'message': 'أُرسل الإشعار قبل لحظات. انتظر دقيقتين قبل إعادة الإرسال.'}));
+      await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 7)));
+      await t.pumpAndSettle();
+      await tap(t, find.byKey(const Key('courier_send')));
+      expect(find.textContaining('انتظر دقيقتين'), findsOneWidget);
+      expect(find.byKey(const Key('courier_sent')), findsNothing);
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('يختفي للاستلام من المحل والطلب المكتمل، ويتعطل بدون تطبيق العميل أو للموظف', (t) async {
+      await phone(t);
+      Future<void> open(Map<String, dynamic> o, {String role = 'owner'}) async {
+        final env = TestEnv(role: role);
+        env.server.on('GET', '/api/mobile/admin/orders/7', (_) => {'order': o});
+        await t.pumpWidget(env.wrap(OrderDetailScreen(key: UniqueKey(), orderId: 7)));
+        await t.pumpAndSettle();
+      }
+
+      ButtonStyleButton btn() => t.widget<ButtonStyleButton>(find.byKey(const Key('courier_send')));
+
+      await open(order(co: {'ready': true, 'devices': 1, 'sent_at': null, 'pickup': true}));
+      expect(find.byKey(const Key('courier_out')), findsNothing);
+      await open(order(status: 'completed'));
+      expect(find.byKey(const Key('courier_out')), findsNothing);
+      await open(order(co: {'ready': true, 'devices': 0, 'sent_at': null, 'pickup': false}));
+      expect(find.textContaining('لا يستخدم تطبيق المتجر'), findsOneWidget);
+      expect(btn().onPressed, isNull);
+      await open(order(co: {'ready': false, 'devices': 2, 'sent_at': null, 'pickup': false}));
+      expect(find.textContaining('إشعارات التطبيق غير مفعّلة'), findsOneWidget);
+      expect(btn().onPressed, isNull);
+      await open(order(), role: 'staff');
+      expect(find.byKey(const Key('courier_out')), findsOneWidget);
+      expect(btn().onPressed, isNull);
+    });
+  });
 }
