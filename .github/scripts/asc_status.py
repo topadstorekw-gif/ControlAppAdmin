@@ -30,7 +30,3 @@ for a in apps:
     for b in builds:
         at = b['attributes']
         print(' build', at.get('version'), at.get('processingState'), at.get('uploadedDate'), 'expired' if at.get('expired') else '')
-    ups = get(f"/v1/buildUploads?filter[app]={a['id']}&limit=5")
-    for u in ups.get('data', []):
-        at = u['attributes']
-        print(' upload', at.get('cfBundleVersion'), at.get('cfBundleShortVersionString'), json.dumps(at.get('state'), ensure_ascii=False)[:900], at.get('uploadedDate'))
