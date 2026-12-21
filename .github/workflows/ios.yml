@@ -150,9 +150,16 @@ jobs:
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
           # --no-codesign: فلاتر لا يبحث عن شهادة محلية، Xcode يوقّع تلقائياً بالمفتاح
           flutter build ios --release --config-only --no-codesign --build-number=${{ github.run_number }}
-          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
-            -archivePath build/TF.xcarchive -destination 'generic/platform=iOS' archive \
-            CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$TEAM" "${AUTH[@]}" | tail -n 150
+          # الأرشيف بدون ملف تطوير (يحتاج جهاز مسجّل): توقيع محلي «-» يحفظ صلاحيات التطبيق (الإشعارات)، وApple توقّع للمتجر عند التصدير
+          ARCH=(xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release
+            -archivePath build/TF.xcarchive -destination 'generic/platform=iOS' archive DEVELOPMENT_TEAM="$TEAM")
+          if ! "${ARCH[@]}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- "CODE_SIGN_IDENTITY[sdk=iphoneos*]=-" PROVISIONING_PROFILE_SPECIFIER= \
+               CODE_SIGNING_REQUIRED=NO | tail -n 60; then
+            echo "::warning::الأرشيف بالتوقيع المحلي فشل، نجرب بدون توقيع"
+            rm -rf build/TF.xcarchive
+            "${ARCH[@]}" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tail -n 120
+          fi
+          codesign -d --entitlements - build/TF.xcarchive/Products/Applications/Runner.app 2>&1 | tail -n 20 || true
           cat > $RUNNER_TEMP/TFExport.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -167,6 +174,11 @@ jobs:
           xcodebuild -exportArchive -archivePath build/TF.xcarchive -exportOptionsPlist $RUNNER_TEMP/TFExport.plist \
             -exportPath build/tf "${AUTH[@]}" | tail -n 80
           ls -lh build/tf
+          # تأكد إن صلاحية الإشعارات موجودة قبل الرفع
+          rm -rf $RUNNER_TEMP/tfcheck && mkdir -p $RUNNER_TEMP/tfcheck && unzip -q build/tf/*.ipa -d $RUNNER_TEMP/tfcheck
+          ENT=$(codesign -d --entitlements - $RUNNER_TEMP/tfcheck/Payload/Runner.app 2>&1)
+          echo "$ENT" | tail -n 30
+          echo "$ENT" | grep -q "aps-environment" || { echo "::error::صلاحية الإشعارات aps-environment غير موجودة في النسخة الموقّعة"; exit 1; }
           xcrun altool --upload-app -t ios -f build/tf/*.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER"
           echo "✅ رُفعت النسخة ${{ github.run_number }} إلى TestFlight"
 
