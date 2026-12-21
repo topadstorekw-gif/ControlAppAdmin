@@ -148,7 +148,8 @@ jobs:
           KEY=~/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8
           printf '%s\n' "$ASC_KEY_P8" | tr -d '\r' > "$KEY"
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
-          flutter build ios --release --config-only --build-number=${{ github.run_number }}
+          # --no-codesign: فلاتر لا يبحث عن شهادة محلية، Xcode يوقّع تلقائياً بالمفتاح
+          flutter build ios --release --config-only --no-codesign --build-number=${{ github.run_number }}
           xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
             -archivePath build/TF.xcarchive -destination 'generic/platform=iOS' archive \
             CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$TEAM" "${AUTH[@]}" | tail -n 150
