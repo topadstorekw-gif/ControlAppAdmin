@@ -20,7 +20,7 @@
   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (نص ملف .p8، مفتاح App Store Connect API بصلاحية Admin و Full Access) و `APPLE_TEAM_ID`. بدون ماك وبدون شهادة:
   أرشيف بدون توقيع ← توقيع محلي «-» بـ Runner.entitlements (aps-environment) ← exportArchive (app-store-connect، automatic، cloud signing بالمفتاح) ← فحص aps-environment ← altool.
   Apple تقبل فقط Xcode 26+ (الخطوة تختار أحدث /Applications/Xcode_2[6-9]*؛ macos-15-intel فيه Xcode 26.3؛ من أبريل 2027 لازم Xcode 27).
-  لا تُلغِ باقي التشغيلات قبل ما تتأكد من «UPLOAD SUCCEEDED» في سجل الخطوة (أجهزة arm64 أحياناً ما تتوفر وتُلغى). أول نسخة مرفوعة: build 98.
+  لا تُلغِ باقي التشغيلات قبل ما تتأكد من «UPLOAD SUCCEEDED» في سجل الخطوة (أجهزة arm64 أحياناً ما تتوفر وتُلغى). أول نسخة مرفوعة: 1.0.0 (95).
 - قبل الـ push: `dart format -l 200 lib test` و `flutter analyze` نظيف و `flutter test` كله ناجح.
 
 ## ما نُفِّذ (ديسمبر 2026)
