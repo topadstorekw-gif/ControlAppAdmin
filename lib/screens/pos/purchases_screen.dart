@@ -1398,7 +1398,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
     final id = l.p['product_id'];
     try {
       final cur = mapOf((await api.get('admin/products/$id'))['product']);
-      await api.patch('admin/products/$id/quick', {'price': cur['price'], 'sale_price': cur['sale_price'] ?? '', 'stock_qty': cur['stock_qty'] ?? 0, 'sku': sku});
+      await api.patch('admin/products/$id/quick', {'price': cur['price'], 'sale_price': cur['sale_price'] ?? '', 'stock_qty': cur['stock_qty'] ?? 0, 'stock_seen': cur['stock_qty'] ?? 0, 'sku': sku});
       if (!mounted) return;
       setState(() => l.p['sku'] = sku);
       toast('تم حفظ SKU.');

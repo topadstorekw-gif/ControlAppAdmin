@@ -77,7 +77,7 @@ class _ValueState extends State<_Value> with Loader, AutomaticKeepAliveClientMix
 const moveGroups = [
   ('', 'الكل'),
   ('purchase,purchase_cancel', 'شراء'),
-  ('pos_sale,pos_void,pos_return,damaged,online_order,order_change', 'بيع'),
+  ('pos_sale,pos_void,pos_return,damaged,online_order,preorder,order_change', 'بيع'),
   ('manual,dashboard,app,new,opening,count', 'إدخال يدوي'),
   ('deleted', 'حذف'),
 ];
@@ -87,6 +87,8 @@ const _moveShort = {
   'purchase_cancel': 'إلغاء شراء',
   'pos_sale': 'بيع',
   'online_order': 'بيع أونلاين',
+  // الطلب المحجوز مسبقاً يأخذ الكمية تلقائياً عند وصول البضاعة (متجر matjari 235bdc1)
+  'preorder': 'حجز مسبق',
   'pos_void': 'إلغاء بيع',
   'pos_return': 'مرتجع',
   'damaged': 'تالف',

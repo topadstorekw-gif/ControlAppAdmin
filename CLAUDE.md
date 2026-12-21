@@ -161,6 +161,10 @@
   `qa_hide_<id>` {status: hidden}، `qa_show_<id>` (المخفي اللي له جواب) {status: published}، `qa_delete_<id>` بعد تأكيد ← DELETE. اسم المنتج يفتح ProductDetailScreen. لكل الأدوار.
   مربع `ss_questions` في بطاقة «المتجر» (StoreShortcuts صار Stateful) مع رقم بانتظار الرد `ss_questions_count` (counts.pending، يتحدث بعد الرجوع).
   الخادم لا يرسل إشعاراً للإدارة عند سؤال جديد (يحتاج إضافة في matjari).
+- **حماية الكمية + حجز مسبق (21 ديسمبر، متجر matjari dd01df4/235bdc1، طلب المالك 1 و 2):** التحرير السريع (`showQuickEdit`) والمحرر الكامل (`ProductEditScreen`، المنتج الموجود فقط)
+  وتعديل SKU في فاتورة الشراء ترسل `stock_seen` (الكمية اللي ظهرت عند الفتح): لم تتغير ← الخادم لا يلمس المخزون؛ تغيّرت والمخزون تغيّر بعد الفتح ← 409 `stock_changed`
+  ← `currentStock()` (GET admin/products/{id} ‏product.stock_qty، أو الرقم من الرسالة `stockFromMessage`) يحدّث الخانة و stock_seen: السريع يعيد فتح النافذة بنفس القيم، المحرر يعرض الخطأ.
+  حركة المخزون: نوع `preorder` «حجز مسبق» ضمن مجموعة «بيع». لم يُنفّذ (بانتظار المالك): «معلومات العميل» (orders/{id}/customer-info، customers/{id}/info)، إخفاء الحذف مع رمز الكاشير.
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
 - **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة

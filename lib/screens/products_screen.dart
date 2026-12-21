@@ -460,73 +460,103 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
   final cost = TextEditingController(text: s(p['cost']));
   final stock = TextEditingController(text: s(p['stock'] ?? 0));
   final sku = TextEditingController(text: s(p['sku']));
-  final ok = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (c) {
-      Widget f(TextEditingController ctl, String label, {bool decimal = true, bool text = false, Key? key, Widget? suffix}) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: TextField(
-          key: key,
-          controller: ctl,
-          keyboardType: text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal),
-          inputFormatters: numFmt(text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal)),
-          decoration: InputDecoration(labelText: label, suffixIcon: suffix),
-        ),
-      );
-      return Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(p['name'].toString(), style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            f(price, ar ? 'سعر البيع (المتجر والمحل)' : 'Price (store & shop)', key: const Key('quick_price')),
-            f(sale, ar ? 'سعر الخصم (اختياري)' : 'Sale price (optional)'),
-            f(cost, ar ? 'التكلفة (اختياري)' : 'Cost (optional)'),
-            f(stock, ar ? 'الكمية' : 'Quantity', decimal: false, key: const Key('quick_stock')),
-            f(
-              sku,
-              'SKU',
-              text: true,
-              key: const Key('quick_sku'),
-              suffix: IconButton(
-                key: const Key('quick_sku_scan'),
-                tooltip: ar ? 'مسح بالكاميرا' : 'Scan',
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-                onPressed: () async {
-                  final v = await (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(c);
-                  if (v != null && v.isNotEmpty) sku.text = v;
-                },
+  // الكمية اللي ظهرت عند الفتح: لو ما تغيّرت ما يلمس الخادم المخزون، ولو تغيّر المخزون (بيع) بعد الفتح يرجع 409 stock_changed
+  int? stockSeen = int.tryParse(stock.text.trim());
+  while (true) {
+    if (!context.mounted) return false;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (c) {
+        Widget f(TextEditingController ctl, String label, {bool decimal = true, bool text = false, Key? key, Widget? suffix}) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: TextField(
+            key: key,
+            controller: ctl,
+            keyboardType: text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal),
+            inputFormatters: numFmt(text ? TextInputType.text : TextInputType.numberWithOptions(decimal: decimal)),
+            decoration: InputDecoration(labelText: label, suffixIcon: suffix),
+          ),
+        );
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(p['name'].toString(), style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              f(price, ar ? 'سعر البيع (المتجر والمحل)' : 'Price (store & shop)', key: const Key('quick_price')),
+              f(sale, ar ? 'سعر الخصم (اختياري)' : 'Sale price (optional)'),
+              f(cost, ar ? 'التكلفة (اختياري)' : 'Cost (optional)'),
+              f(stock, ar ? 'الكمية' : 'Quantity', decimal: false, key: const Key('quick_stock')),
+              f(
+                sku,
+                'SKU',
+                text: true,
+                key: const Key('quick_sku'),
+                suffix: IconButton(
+                  key: const Key('quick_sku_scan'),
+                  tooltip: ar ? 'مسح بالكاميرا' : 'Scan',
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  onPressed: () async {
+                    final v = await (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(c);
+                    if (v != null && v.isNotEmpty) sku.text = v;
+                  },
+                ),
               ),
-            ),
-            FilledButton(key: const Key('quick_save'), onPressed: () => Navigator.pop(c, true), child: Text(c.tr('save'))),
-          ],
-        ),
-      );
-    },
-  );
-  if (ok != true || !context.mounted) return false;
-  if (sku.text.trim().isEmpty && s(p['sku']).isNotEmpty) {
-    toast(ar ? 'لا يمكن مسح SKU — اكتب رمزاً جديداً بدلاً منه.' : 'SKU can\'t be cleared — enter a new one instead.', error: true);
-    return false;
+              FilledButton(key: const Key('quick_save'), onPressed: () => Navigator.pop(c, true), child: Text(c.tr('save'))),
+            ],
+          ),
+        );
+      },
+    );
+    if (ok != true || !context.mounted) return false;
+    if (sku.text.trim().isEmpty && s(p['sku']).isNotEmpty) {
+      toast(ar ? 'لا يمكن مسح SKU — اكتب رمزاً جديداً بدلاً منه.' : 'SKU can\'t be cleared — enter a new one instead.', error: true);
+      return false;
+    }
+    double? d(TextEditingController c) => double.tryParse(NumInput.norm(c.text.trim()));
+    final api = apiOf(context);
+    try {
+      final r = await api.patch('admin/products/${p['id']}/quick', {
+        'price': d(price),
+        'sale_price': sale.text.trim().isEmpty ? '' : d(sale),
+        // فارغ = مسح التكلفة (الخادم يحوّل '' إلى null)
+        'cost': cost.text.trim().isEmpty ? '' : d(cost),
+        'stock_qty': int.tryParse(NumInput.norm(stock.text.trim())),
+        'stock_seen': stockSeen,
+        'sku': sku.text.trim(),
+      });
+      toast(r['message']?.toString() ?? '');
+      return true;
+    } on ApiException catch (e) {
+      toast(e.message, error: true);
+      if (e.code != 'stock_changed' || !context.mounted) return false;
+      // المخزون تغيّر بعد فتح النافذة: نجيب الكمية الحالية ونفتح النافذة مرة ثانية بنفس القيم
+      final now = await currentStock(api, p['id']) ?? stockFromMessage(e.message);
+      if (now == null || !context.mounted) return false;
+      stockSeen = now;
+      stock.text = '$now';
+      p['stock'] = now;
+    }
   }
-  double? d(TextEditingController c) => double.tryParse(NumInput.norm(c.text.trim()));
-  final r = await run(
-    apiOf(context).patch('admin/products/${p['id']}/quick', {
-      'price': d(price),
-      'sale_price': sale.text.trim().isEmpty ? '' : d(sale),
-      // فارغ = مسح التكلفة (الخادم يحوّل '' إلى null)
-      'cost': cost.text.trim().isEmpty ? '' : d(cost),
-      'stock_qty': int.tryParse(stock.text.trim()),
-      'sku': sku.text.trim(),
-    }),
-  );
-  return r != null;
 }
+
+/// الكمية الحالية للمنتج من الخادم (بعد رد 409 stock_changed)
+Future<int?> currentStock(ApiClient api, dynamic id) async {
+  try {
+    final r = await api.get('admin/products/$id');
+    return ((r['product'] as Map?)?['stock_qty'] as num?)?.toInt();
+  } on ApiException {
+    return null;
+  }
+}
+
+/// «الكمية تغيّرت إلى 7 …» ← 7
+int? stockFromMessage(String m) => int.tryParse(RegExp(r'(\d+)').firstMatch(NumInput.norm(m))?.group(1) ?? '');
 
 /// الربح المتوقع للقطعة من السعر والتكلفة
 class _ProfitHint extends StatelessWidget {
@@ -878,11 +908,15 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   String? error;
   bool seesCost = false;
 
+  /// الكمية اللي ظهرت عند فتح المنتج (stock_seen): تحمي المخزون من الرجوع لرقم قديم لو انباع شي وقت التعديل
+  int? stockSeen;
+
   TextEditingController c(String k) => f.putIfAbsent(k, () => TextEditingController(text: p[k] == null ? '' : '${p[k]}'));
 
   @override
   void initState() {
     super.initState();
+    if (widget.product != null) stockSeen = (p['stock_qty'] as num?)?.toInt();
     for (final k in ['name_ar', 'name_en', 'price', 'sale_price', 'sku', 'stock_qty', 'low_stock_threshold', 'weight_kg', 'short_description', 'meta_title', 'meta_description', 'warranty_months']) {
       c(k);
     }
@@ -917,13 +951,23 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     }
     if (!seesCost) body.remove('cost');
     body['images'] = ((p['images'] ?? []) as List).map((i) => {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt']}).toList();
+    if (stockSeen != null) body['stock_seen'] = stockSeen;
+    final api = apiOf(context);
     try {
-      final api = apiOf(context);
       final r = widget.product == null ? await api.post('admin/products', body) : await api.post('admin/products/${p['id']}', body);
       toast(r['message']?.toString() ?? '');
       if (mounted) Navigator.pop(context, Map<String, dynamic>.from(r['product'] as Map));
     } on ApiException catch (e) {
-      setState(() => error = e.message);
+      // المخزون تغيّر (بيع/طلب) بعد فتح المنتج: نحدّث خانة الكمية بالرقم الحالي، ويراجعها ثم يحفظ
+      if (e.code == 'stock_changed') {
+        final now = await currentStock(api, p['id']) ?? stockFromMessage(e.message);
+        if (now != null) {
+          stockSeen = now;
+          p['stock_qty'] = now;
+          f['stock_qty']?.text = '$now';
+        }
+      }
+      if (mounted) setState(() => error = e.message);
     }
   }
 

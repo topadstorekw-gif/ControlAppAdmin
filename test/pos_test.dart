@@ -756,7 +756,7 @@ void main() {
     await t.enterText(find.widgetWithText(TextField, 'SKU'), 'HP-2');
     await tap(t, find.byKey(const Key('quick_save')));
     final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/8/quick').single);
-    expect(b, {'price': 12.0, 'sale_price': 9.0, 'cost': '', 'stock_qty': 10, 'sku': 'HP-2'});
+    expect(b, {'price': 12.0, 'sale_price': 9.0, 'cost': '', 'stock_qty': 10, 'stock_seen': 4, 'sku': 'HP-2'});
   });
 
   testWidgets('التحرير السريع: مسح التكلفة يُرسل فارغاً، والأرقام العربية تتحوّل', (t) async {

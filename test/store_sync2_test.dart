@@ -7,6 +7,7 @@ import 'package:control_app_admin/screens/pos/pos_customers_screen.dart';
 import 'package:control_app_admin/screens/pos/pos_hub_screen.dart';
 import 'package:control_app_admin/screens/pos/reports_screen.dart';
 import 'package:control_app_admin/screens/pos/used_screen.dart';
+import 'package:control_app_admin/screens/products_screen.dart';
 import 'package:control_app_admin/screens/questions_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -478,6 +479,124 @@ void main() {
       expect(find.text('حذف هذا السؤال نهائياً؟'), findsOneWidget);
       await tap(t, find.text('حذف').last);
       expect(env.server.calls('DELETE', '/api/mobile/admin/questions/2').length, 1);
+      await t.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('حماية الكمية (stock_seen)', () {
+    http.Response changed(int n) => err(409, {
+      'message': 'الكمية تغيّرت إلى $n (بيع أو طلب بعد فتح النافذة). راجع الكمية ثم احفظ.',
+      'code': 'stock_changed',
+      'fields': {
+        'stock_qty': ['x'],
+      },
+    });
+
+    testWidgets('التحرير السريع: يرسل الكمية اللي شافها، ولو تغيّرت يعيد فتح النافذة بالكمية الحالية', (t) async {
+      await phone(t);
+      final env = TestEnv(role: 'owner');
+      var n = 0;
+      env.server
+        ..on(
+          'GET',
+          '/api/mobile/admin/products',
+          (_) => {
+            'products': [
+              {'id': 8, 'name': 'سماعة', 'price': 9, 'stock': 4, 'low_stock': 1, 'is_visible': true, 'sku': 'HP-1'},
+            ],
+            'page': 1,
+            'pages': 1,
+            'total': 1,
+          },
+        )
+        ..on(
+          'GET',
+          '/api/mobile/admin/products/8',
+          (_) => {
+            'product': {'id': 8, 'stock_qty': 3},
+          },
+        )
+        ..on('PATCH', '/api/mobile/admin/products/8/quick', (_) => ++n == 1 ? changed(3) : {'message': 'تم الحفظ.'});
+      await t.pumpWidget(env.wrap(const ProductsScreen()));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('quick_8')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('quick_stock')), '10');
+      await tap(t, find.byKey(const Key('quick_save')));
+      final calls = env.server.calls('PATCH', '/api/mobile/admin/products/8/quick');
+      expect(env.server.bodyOf(calls.first)['stock_seen'], 4);
+      expect(env.server.bodyOf(calls.first)['stock_qty'], 10);
+      // النافذة انفتحت مرة ثانية بالكمية الحالية
+      expect(find.textContaining('الكمية تغيّرت إلى 3'), findsOneWidget);
+      expect((t.widget(find.byKey(const Key('quick_stock'))) as TextField).controller!.text, '3');
+      await t.enterText(find.byKey(const Key('quick_stock')), '8');
+      await tap(t, find.byKey(const Key('quick_save')));
+      final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/8/quick').last);
+      expect(b['stock_seen'], 3);
+      expect(b['stock_qty'], 8);
+      expect(find.byKey(const Key('quick_save')), findsNothing);
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('تعديل المنتج: يرسل stock_seen، ولو المخزون تغيّر تتحدّث خانة الكمية وتطلع الرسالة', (t) async {
+      await phone(t);
+      final env = TestEnv(role: 'owner');
+      var n = 0;
+      env.server
+        ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+        ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+        ..on(
+          'GET',
+          '/api/mobile/admin/products/5',
+          (_) => {
+            'product': {'id': 5, 'stock_qty': 1},
+          },
+        )
+        ..on(
+          'POST',
+          '/api/mobile/admin/products/5',
+          (_) => ++n == 1
+              ? changed(1)
+              : {
+                  'message': 'تم الحفظ.',
+                  'product': {'id': 5},
+                },
+        );
+      await t.pumpWidget(env.wrap(const ProductEditScreen(product: {'id': 5, 'name_ar': 'سماعة', 'price': 10, 'stock_qty': 3, 'images': []})));
+      await t.pumpAndSettle();
+      await tap(t, find.text('حفظ').last);
+      expect(env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').first)['stock_seen'], 3);
+      expect(find.textContaining('الكمية تغيّرت إلى 1'), findsWidgets);
+      expect(find.widgetWithText(TextFormField, '1'), findsWidgets);
+      await tap(t, find.text('حفظ').last);
+      final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').last);
+      expect(b['stock_seen'], 1);
+      expect(b['stock_qty'], '1');
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('منتج جديد: بدون stock_seen', (t) async {
+      await phone(t);
+      final env = TestEnv(role: 'owner');
+      env.server
+        ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+        ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+        ..on(
+          'POST',
+          '/api/mobile/admin/products',
+          (_) => {
+            'message': 'تم',
+            'product': {'id': 9},
+          },
+        );
+      await t.pumpWidget(env.wrap(const ProductEditScreen()));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField).first, 'منتج');
+      await t.enterText(find.widgetWithText(TextFormField, 'السعر *').first, '5');
+      await tap(t, find.text('حفظ').last);
+      final calls = env.server.calls('POST', '/api/mobile/admin/products');
+      expect(calls, hasLength(1));
+      expect(env.server.bodyOf(calls.single).containsKey('stock_seen'), isFalse);
       await t.pump(const Duration(seconds: 5));
     });
   });

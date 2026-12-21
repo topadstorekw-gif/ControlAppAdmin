@@ -463,7 +463,7 @@ void main() {
     await t.tap(find.byKey(const Key('sku_save')));
     await t.pumpAndSettle();
     final b = env.server.bodyOf(env.server.calls('PATCH', '/api/mobile/admin/products/10/quick').single);
-    expect(b, {'price': 12.0, 'sale_price': '', 'stock_qty': 4, 'sku': 'RM12-512'});
+    expect(b, {'price': 12.0, 'sale_price': '', 'stock_qty': 4, 'stock_seen': 4, 'sku': 'RM12-512'});
     expect(find.text('SKU: RM12-512'), findsOneWidget);
   });
 
