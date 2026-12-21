@@ -150,16 +150,15 @@ jobs:
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
           # --no-codesign: فلاتر لا يبحث عن شهادة محلية، Xcode يوقّع تلقائياً بالمفتاح
           flutter build ios --release --config-only --no-codesign --build-number=${{ github.run_number }}
-          # الأرشيف بدون ملف تطوير (يحتاج جهاز مسجّل): توقيع محلي «-» يحفظ صلاحيات التطبيق (الإشعارات)، وApple توقّع للمتجر عند التصدير
-          ARCH=(xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release
-            -archivePath build/TF.xcarchive -destination 'generic/platform=iOS' archive DEVELOPMENT_TEAM="$TEAM")
-          if ! "${ARCH[@]}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- "CODE_SIGN_IDENTITY[sdk=iphoneos*]=-" PROVISIONING_PROFILE_SPECIFIER= \
-               CODE_SIGNING_REQUIRED=NO | tail -n 60; then
-            echo "::warning::الأرشيف بالتوقيع المحلي فشل، نجرب بدون توقيع"
-            rm -rf build/TF.xcarchive
-            "${ARCH[@]}" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tail -n 120
-          fi
-          codesign -d --entitlements - build/TF.xcarchive/Products/Applications/Runner.app 2>&1 | tail -n 20 || true
+          # الأرشيف بدون توقيع (التوقيع التلقائي للتطوير يحتاج جهاز مسجّل)، ثم توقيع محلي «-» بصلاحيات التطبيق (الإشعارات)
+          # حتى تنتقل للنسخة اللي توقّعها Apple للمتجر عند التصدير
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -archivePath build/TF.xcarchive -destination 'generic/platform=iOS' archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM="$TEAM" | tail -n 40
+          APP=build/TF.xcarchive/Products/Applications/Runner.app
+          find "$APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \; 2>/dev/null || true
+          codesign --force --sign - --entitlements ios/Runner/Runner.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>&1 | tail -n 15
           cat > $RUNNER_TEMP/TFExport.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
