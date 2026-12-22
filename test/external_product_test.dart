@@ -26,6 +26,14 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  // زر الحفظ يدور والتأكيد مفتوح ← pumpAndSettle لا ينتهي
+  Future<void> tapSave(WidgetTester t) async {
+    await t.tap(find.text('حفظ').last);
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+  }
+
   const quick = '/api/mobile/admin/products/8/quick';
 
   test('الكمية المرسلة: نفس الرقم إذا لم يتغير التوفر', () {
@@ -153,6 +161,99 @@ void main() {
     expect(b['stock_qty'], 1);
     expect(b.containsKey('is_external'), isFalse);
     expect(b.containsKey('cost'), isFalse);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  Future<TestEnv> editor(WidgetTester t, Map<String, dynamic>? product, {int now = 7, bool ready = true}) async {
+    await phone(t);
+    final env = TestEnv(role: 'owner');
+    Map<String, dynamic> saved(_) => {
+      'message': 'تم الحفظ.',
+      'product': {'id': 5},
+    };
+    env.server
+      ..on('GET', '/api/mobile/admin/categories', (_) => {'categories': []})
+      ..on('GET', '/api/mobile/admin/brands', (_) => {'brands': []})
+      ..on('GET', '/api/mobile/admin/products', (_) => {'products': [], 'external': ready})
+      ..on(
+        'GET',
+        '/api/mobile/admin/products/5',
+        (_) => {
+          'product': {'id': 5, 'stock_qty': now},
+        },
+      )
+      ..on('POST', '/api/mobile/admin/products', saved)
+      ..on('POST', '/api/mobile/admin/products/5', saved);
+    await t.pumpWidget(env.wrap(ProductEditScreen(product: product)));
+    await t.pumpAndSettle();
+    return env;
+  }
+
+  Finder stockField() => find.widgetWithText(TextFormField, 'المخزون *');
+
+  testWidgets('إضافة منتج خارجي جديد: بدون تأكيد وبدون كمية', (t) async {
+    final env = await editor(t, null);
+    await t.enterText(find.byType(TextFormField).first, 'خارجي');
+    await t.enterText(find.widgetWithText(TextFormField, 'السعر *').first, '5');
+    await tap(t, find.byKey(const Key('pe_external')));
+    expect(find.byKey(const Key('edit_cost')), findsNothing);
+    expect(stockField(), findsNothing);
+    await tap(t, find.text('حفظ').last);
+    final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products').single);
+    expect(b['is_external'], isTrue);
+    expect(b['stock_qty'], 1);
+    expect(b.containsKey('cost'), isFalse);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('الخادم قبل «تحديث الآن»: خيار «منتج خارجي» لا يظهر', (t) async {
+    await editor(t, null, ready: false);
+    expect(find.byKey(const Key('pe_external')), findsNothing);
+  });
+
+  testWidgets('تحويل عادي إلى خارجي: التأكيد يذكر الكمية الحالية، والإلغاء لا يحفظ', (t) async {
+    final env = await editor(t, {'id': 5, 'name_ar': 'سماعة', 'price': 10, 'stock_qty': 8, 'images': [], 'is_external': false});
+    await tap(t, find.byKey(const Key('pe_external')));
+    await tapSave(t);
+    expect(find.textContaining('كميته الحالية (7)'), findsOneWidget);
+    await t.tap(find.text('إلغاء').last);
+    await t.pumpAndSettle();
+    expect(env.server.calls('POST', '/api/mobile/admin/products/5'), isEmpty);
+    await tapSave(t);
+    await t.tap(find.text('تحويل وحفظ'));
+    await t.pumpAndSettle();
+    final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').single);
+    expect(b['is_external'], isTrue);
+    expect(b['stock_qty'], greaterThan(0));
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('تشغيل الخيار ثم إطفاؤه: يرجع كما كان بدون تأكيد ولا is_external', (t) async {
+    final env = await editor(t, {'id': 5, 'name_ar': 'سماعة', 'price': 10, 'stock_qty': 8, 'images': [], 'is_external': false});
+    await tap(t, find.byKey(const Key('pe_external')));
+    await tap(t, find.byKey(const Key('pe_external')));
+    await tap(t, find.text('حفظ').last);
+    final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').single);
+    expect(b['stock_qty'], '8');
+    expect(b.containsKey('is_external'), isFalse);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('تحويل خارجي إلى عادي: لازم يكتب الكمية (9999 لا تُحفظ)', (t) async {
+    final env = await editor(t, {'id': 5, 'name_ar': 'خارجي', 'price': 10, 'stock_qty': 9999, 'images': [], 'is_external': true});
+    await tap(t, find.byKey(const Key('pe_external')));
+    await tap(t, find.text('حفظ').last);
+    expect(find.text('تحويل وحفظ'), findsNothing);
+    expect(env.server.calls('POST', '/api/mobile/admin/products/5'), isEmpty);
+    await t.ensureVisible(stockField());
+    await t.enterText(stockField(), '4');
+    await tapSave(t);
+    expect(find.textContaining('كميته تصير 4'), findsOneWidget);
+    await t.tap(find.text('تحويل وحفظ'));
+    await t.pumpAndSettle();
+    final b = env.server.bodyOf(env.server.calls('POST', '/api/mobile/admin/products/5').single);
+    expect(b['is_external'], isFalse);
+    expect(b['stock_qty'], '4');
     await t.pump(const Duration(seconds: 5));
   });
 

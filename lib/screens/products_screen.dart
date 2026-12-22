@@ -940,8 +940,14 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// الكمية اللي ظهرت عند فتح المنتج (stock_seen): تحمي المخزون من الرجوع لرقم قديم لو انباع شي وقت التعديل
   int? stockSeen;
 
-  /// منتج خارجي: «متوفر للبيع» بدل الكمية والتكلفة (التحويل من/إلى خارجي من لوحة الويب فقط)
-  late bool extOn = ((p['stock_qty'] as num?) ?? 0) > 0;
+  /// منتج خارجي: «متوفر للبيع» بدل الكمية والتكلفة
+  bool extOn = true;
+
+  /// حالة المنتج المحفوظة: is_external يُرسل فقط إذا غيّرها المستخدم
+  bool wasExt = false;
+
+  /// هل يدعم الخادم «منتج خارجي»؟ (منتج محفوظ: الحقل موجود، منتج جديد: external من قائمة المنتجات)
+  bool extReady = false;
 
   TextEditingController c(String k) => f.putIfAbsent(k, () => TextEditingController(text: p[k] == null ? '' : '${p[k]}'));
 
@@ -949,6 +955,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   void initState() {
     super.initState();
     if (widget.product != null) stockSeen = (p['stock_qty'] as num?)?.toInt();
+    // تُقرأ هنا قبل أي تغيير على p
+    wasExt = isExternal(p);
+    extReady = p.containsKey('is_external');
+    extOn = !wasExt || (stockSeen ?? 0) > 0;
     for (final k in ['name_ar', 'name_en', 'price', 'sale_price', 'sku', 'stock_qty', 'low_stock_threshold', 'weight_kg', 'short_description', 'meta_title', 'meta_description', 'warranty_months']) {
       c(k);
     }
@@ -959,6 +969,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     c('price').addListener(() => setState(() {}));
     c('sale_price').addListener(() => setState(() {}));
     _loadLists();
+    if (widget.product == null) _checkExternal();
   }
 
   Future<void> _loadLists() async {
@@ -975,22 +986,66 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     }
   }
 
+  Future<void> _checkExternal() async {
+    try {
+      final r = await apiOf(context).get('admin/products', {'per': 1});
+      if (mounted && r['external'] == true) setState(() => extReady = true);
+    } on ApiException {
+      // بدون الخيار
+    }
+  }
+
+  void _setExternal(bool on) => setState(() {
+    p['is_external'] = on;
+    // رجع عادياً: 9999 ليست كمية حقيقية ← الخانة فارغة حتى يكتب الكمية
+    f['stock_qty']!.text = on || wasExt ? '' : '${p['stock_qty'] ?? 0}';
+  });
+
+  /// تحويل منتج محفوظ بين عادي وخارجي يغيّر رأس المال والمخزون والأرباح ← تأكيد قبل الحفظ
+  Future<bool> _confirmExternal(ApiClient api) async {
+    final ext = isExternal(p);
+    if (widget.product == null || ext == wasExt) return true;
+    final many = ((p['options'] as num?) ?? 0) > 0;
+    if (!ext) {
+      return confirm(
+        context,
+        'تحويل «${p['name_ar']}» إلى منتج عادي؟\n\n'
+        '• كميته تصير ${f['stock_qty']!.text.trim()} وتدخل المخزون ورأس المال.\n'
+        '${many ? '• باقي خياراته (المقاسات/الألوان) تبدأ من صفر.\n' : ''}'
+        '• مبيعاته الجديدة تنحسب في المبيعات والأرباح، والقديمة ما تتغير.',
+        ok: 'تحويل وحفظ',
+      );
+    }
+    final now = await currentStock(api, p['id']) ?? stockSeen ?? 0;
+    if (!mounted) return false;
+    return confirm(
+      context,
+      'تحويل «${p['name_ar']}» إلى منتج خارجي؟\n\n'
+      '• كميته الحالية ($now)${many ? ' وكميات كل خياراته' : ''} تطلع من المخزون ورأس المال.\n'
+      '• مبيعاته الجديدة ما تنحسب في المبيعات والأرباح، والقديمة ما تتغير.\n'
+      '• لو رجّعته عادي بعدين، لازم تكتب كميته من جديد.',
+      ok: 'تحويل وحفظ',
+      danger: true,
+    );
+  }
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    final api = apiOf(context);
+    if (!await _confirmExternal(api) || !mounted) return;
     final body = Map<String, dynamic>.from(p)..remove('updated_at');
     for (final e in f.entries) {
       body[e.key] = e.value.text.trim();
     }
     if (!seesCost) body.remove('cost');
     // الخادم يُبقي المنتج على حالته (عادي/خارجي) إذا لم يصله is_external: لا نرجّع حالة قديمة لو تغيّرت من اللوحة
-    body.remove('is_external');
+    if (isExternal(p) == wasExt) body.remove('is_external');
     if (isExternal(p)) {
       body.remove('cost');
       body['stock_qty'] = externalQty(extOn, stockSeen);
     }
     body['images'] = ((p['images'] ?? []) as List).map((i) => {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt']}).toList();
     if (stockSeen != null) body['stock_seen'] = stockSeen;
-    final api = apiOf(context);
     try {
       final r = widget.product == null ? await api.post('admin/products', body) : await api.post('admin/products/${p['id']}', body);
       toast(r['message']?.toString() ?? '');
@@ -1001,7 +1056,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         final now = await currentStock(api, p['id']) ?? stockFromMessage(e.message);
         if (now != null) {
           stockSeen = now;
-          p['is_external'] = false; // هذا الرد للمنتج العادي فقط
+          p['is_external'] = wasExt = false; // هذا الرد للمنتج العادي فقط
           p['stock_qty'] = now;
           f['stock_qty']?.text = '$now';
         }
@@ -1116,6 +1171,15 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                       },
                     ),
                   ),
+                  if (extReady)
+                    SwitchListTile.adaptive(
+                      key: const Key('pe_external'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(ar ? 'منتج خارجي' : 'External product', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(ar ? 'للبيع فقط: ما يدخل رأس المال ولا المبيعات ولا الأرباح ولا الجرد.' : 'Sell only: not counted in capital, sales, profit or stock.'),
+                      value: isExternal(p),
+                      onChanged: _setExternal,
+                    ),
                   if (isExternal(p))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
