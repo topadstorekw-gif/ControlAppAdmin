@@ -7,8 +7,9 @@ import '../../core/nav.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import 'product_images.dart';
 
-/// الأقسام: شجرة الأقسام، إظهار/إخفاء، ترتيب، إضافة وتعديل (مع حقول جوجل)، حذف. الصور من لوحة الويب.
+/// الأقسام: شجرة الأقسام، إظهار/إخفاء، ترتيب، إضافة وتعديل (مع حقول جوجل)، حذف، وصورة القسم.
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
 
@@ -50,6 +51,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> with Loader {
     Map<String, dynamic> errors = {};
     final api = apiOf(context);
     final tree = _tree();
+    Map<String, dynamic> imageBody = {};
+    var uploading = false;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -74,6 +77,14 @@ class _CategoriesScreenState extends State<CategoriesScreen> with Loader {
                 children: [
                   Text(cat == null ? (ar ? 'قسم جديد' : 'New category') : (ar ? 'تعديل القسم' : 'Edit category'), style: Theme.of(ctx).textTheme.titleLarge),
                   const SizedBox(height: 14),
+                  SingleImageField(
+                    title: ar ? 'صورة القسم' : 'Category image',
+                    initialUrl: cat?['image']?.toString(),
+                    altOf: () => c['name_ar']!.text.trim(),
+                    onChanged: (v) => imageBody = v,
+                    onBusy: (v) => set(() => uploading = v),
+                  ),
+                  if (err('media_id') != null) Text(err('media_id')!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
                   tf('name_ar', ar ? 'الاسم بالعربي' : 'Arabic name'),
                   tf('name_en', ar ? 'الاسم بالإنجليزي' : 'English name', ltr: true),
                   DropdownButtonFormField<dynamic>(
@@ -106,17 +117,19 @@ class _CategoriesScreenState extends State<CategoriesScreen> with Loader {
                   BusyButton(
                     label: context.tr('save'),
                     icon: Icons.check_rounded,
-                    onPressed: () async {
-                      final body = {for (final e in c.entries) e.key: e.value.text.trim(), 'parent_id': parentId};
-                      try {
-                        final r = cat == null ? await api.post('admin/categories', body) : await api.post('admin/categories/${cat['id']}', body);
-                        toast(r['message']?.toString() ?? '');
-                        if (ctx.mounted) Navigator.pop(ctx, true);
-                      } on ApiException catch (e) {
-                        set(() => errors = e.fields ?? {});
-                        toast(e.message, error: true);
-                      }
-                    },
+                    onPressed: uploading
+                        ? null
+                        : () async {
+                            final body = {for (final e in c.entries) e.key: e.value.text.trim(), 'parent_id': parentId, ...imageBody};
+                            try {
+                              final r = cat == null ? await api.post('admin/categories', body) : await api.post('admin/categories/${cat['id']}', body);
+                              toast(r['message']?.toString() ?? '');
+                              if (ctx.mounted) Navigator.pop(ctx, true);
+                            } on ApiException catch (e) {
+                              set(() => errors = e.fields ?? {});
+                              toast(e.message, error: true);
+                            }
+                          },
                   ),
                 ],
               ),

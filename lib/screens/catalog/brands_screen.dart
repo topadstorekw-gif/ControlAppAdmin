@@ -7,6 +7,7 @@ import '../../core/nav.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import 'product_images.dart';
 
 /// العلامات التجارية: إظهار/إخفاء، ترتيب، إضافة وتعديل (الاسم، الوصف، اللون، حقول جوجل)، حذف. الشعار من لوحة الويب.
 class BrandsScreen extends StatefulWidget {
@@ -36,6 +37,8 @@ class _BrandsScreenState extends State<BrandsScreen> with Loader {
     String? color = b?['color']?.toString();
     Map<String, dynamic> errors = {};
     final api = apiOf(context);
+    Map<String, dynamic> imageBody = {};
+    var uploading = false;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -60,6 +63,15 @@ class _BrandsScreenState extends State<BrandsScreen> with Loader {
                 children: [
                   Text(b == null ? (ar ? 'علامة جديدة' : 'New brand') : (ar ? 'تعديل العلامة' : 'Edit brand'), style: Theme.of(ctx).textTheme.titleLarge),
                   const SizedBox(height: 14),
+                  SingleImageField(
+                    title: ar ? 'شعار العلامة' : 'Brand logo',
+                    hint: ar ? 'الأفضل صورة مربعة بخلفية شفافة أو بيضاء' : 'Square image works best',
+                    initialUrl: b?['logo']?.toString(),
+                    altOf: () => c['name']!.text.trim(),
+                    onChanged: (v) => imageBody = v,
+                    onBusy: (v) => set(() => uploading = v),
+                  ),
+                  if (err('media_id') != null) Text(err('media_id')!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
                   tf('name', ar ? 'الاسم بالإنجليزي' : 'Name (English)', ltr: true),
                   tf('name_ar', ar ? 'الاسم بالعربي' : 'Name (Arabic)'),
                   tf('description', ar ? 'وصف قصير' : 'Short description', lines: 2, max: 200),
@@ -100,22 +112,25 @@ class _BrandsScreenState extends State<BrandsScreen> with Loader {
                   BusyButton(
                     label: context.tr('save'),
                     icon: Icons.check_rounded,
-                    onPressed: () async {
-                      final body = {
-                        for (final e in c.entries)
-                          // الخادم لا يرجع حقول SEO في القائمة: فارغ هنا لا يعني مسحها، فلا نرسلها حتى لا تُمسح القيم المحفوظة
-                          if (!(b != null && e.key.startsWith('meta_') && !b.containsKey(e.key) && e.value.text.trim().isEmpty)) e.key: e.value.text.trim(),
-                        'color': color ?? '',
-                      };
-                      try {
-                        final r = b == null ? await api.post('admin/brands', body) : await api.post('admin/brands/${b['id']}', body);
-                        toast(r['message']?.toString() ?? '');
-                        if (ctx.mounted) Navigator.pop(ctx, true);
-                      } on ApiException catch (e) {
-                        set(() => errors = e.fields ?? {});
-                        toast(e.message, error: true);
-                      }
-                    },
+                    onPressed: uploading
+                        ? null
+                        : () async {
+                            final body = {
+                              for (final e in c.entries)
+                                // الخادم لا يرجع حقول SEO في القائمة: فارغ هنا لا يعني مسحها، فلا نرسلها حتى لا تُمسح القيم المحفوظة
+                                if (!(b != null && e.key.startsWith('meta_') && !b.containsKey(e.key) && e.value.text.trim().isEmpty)) e.key: e.value.text.trim(),
+                              'color': color ?? '',
+                              ...imageBody,
+                            };
+                            try {
+                              final r = b == null ? await api.post('admin/brands', body) : await api.post('admin/brands/${b['id']}', body);
+                              toast(r['message']?.toString() ?? '');
+                              if (ctx.mounted) Navigator.pop(ctx, true);
+                            } on ApiException catch (e) {
+                              set(() => errors = e.fields ?? {});
+                              toast(e.message, error: true);
+                            }
+                          },
                   ),
                 ],
               ),

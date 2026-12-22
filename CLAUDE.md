@@ -173,6 +173,9 @@
   تحديد فواتير المحل: المجموع من `net` (بدون الخارجي). شاشة البيع: متوفر/غير متوفر وبدون حد كمية. 
   خيار `pe_external` في إضافة/تحرير المنتج (طلب المالك 22 ديسمبر؛ يظهر إذا الخادم يدعمه: `is_external` في المنتج، أو `external` في admin/products للجديد). تحويل منتج محفوظ ← `_confirmExternal`
   (الكمية الحالية اللي تطلع من المخزون)، والرجوع إلى عادي يفرّغ خانة الكمية حتى تُكتب من جديد. اختبارات: `test/external_product_test.dart`.
+- **شعار العلامة وصورة القسم (22 ديسمبر، طلب المالك):** `SingleImageField` (`single_image`، في product_images.dart) أعلى نموذج الإضافة/التعديل في brands_screen و categories_screen: تصوير / صور الجوال
+  (← مجلد ← رفع) / مكتبة الصور / حذف. يُرسل مع POST admin/brands|categories[/{id}]: `media_id` للصورة الجديدة، أو `remove_image: true` للحذف، ولا شيء إذا لم تُلمس. زر الحفظ معطّل أثناء الرفع.
+  اختبارات: `test/catalog_image_test.dart`.
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
 - **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة

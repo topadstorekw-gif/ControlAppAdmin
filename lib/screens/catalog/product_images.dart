@@ -4,11 +4,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
+import '../../core/l10n.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 
-// ===================== اختيار الصور المشترك (صور المنتج + صورة الجهاز المستعمل) =====================
+// ===================== اختيار الصور المشترك (صور المنتج، الجهاز المستعمل، شعار العلامة، صورة القسم) =====================
 // المصادر: تصوير / من الصور ← اختيار مجلد (شبكة مجلدات مثل ويندوز، أو مجلد جديد) ← رفع POST admin/media
 // أو: من مكتبة الوسائط ← تصفّح المجلدات واختيار صور مرفوعة سابقاً (ومنها «رفع هنا» داخل المجلد المفتوح).
 // النتيجة: [{id, url, thumb, alt}] كما يرجعها الخادم.
@@ -124,6 +125,105 @@ Future<List<Map<String, dynamic>>> obtainMedia(
   files = files.take(multi ? max : 1).toList();
   onStart?.call(files.length);
   return uploadMedia(context, files, folder.id, alt: alt, onProgress: onProgress);
+}
+
+// ===================== صورة واحدة (شعار العلامة، صورة القسم) =====================
+
+/// صورة واحدة في نموذج: معاينة + إضافة/تغيير/حذف. onChanged يعطي ما يُرسل للخادم: {media_id} أو {remove_image: true} أو {} (بدون تغيير).
+class SingleImageField extends StatefulWidget {
+  const SingleImageField({super.key, required this.title, required this.onChanged, required this.onBusy, this.initialUrl, this.altOf, this.hint});
+
+  final String title;
+  final String? hint;
+  final String? initialUrl;
+  final String Function()? altOf;
+  final ValueChanged<Map<String, dynamic>> onChanged;
+
+  /// أثناء الرفع: يعطّل النموذج زر الحفظ حتى لا يُحفظ بدون الصورة
+  final ValueChanged<bool> onBusy;
+
+  @override
+  State<SingleImageField> createState() => _SingleImageFieldState();
+}
+
+class _SingleImageFieldState extends State<SingleImageField> {
+  late String? url = widget.initialUrl;
+  bool uploading = false;
+
+  bool get has => (url ?? '').isNotEmpty;
+
+  void _busy(bool v) {
+    setState(() => uploading = v);
+    widget.onBusy(v);
+  }
+
+  Future<void> _pick() async {
+    final source = await chooseImageSource(context, multi: false, canRemove: has);
+    if (source == null || !mounted) return;
+    if (source == 'remove') {
+      setState(() => url = null);
+      widget.onChanged((widget.initialUrl ?? '').isEmpty ? {} : {'remove_image': true});
+      return;
+    }
+    final got = await obtainMedia(context, source, multi: false, max: 1, alt: widget.altOf?.call() ?? '', onStart: (_) => _busy(true));
+    if (!mounted) return;
+    if (uploading) _busy(false);
+    if (got.isEmpty) return;
+    setState(() => url = (got.first['thumb'] ?? got.first['url'])?.toString());
+    widget.onChanged({'media_id': got.first['id']});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final ar = context.l.isAr;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: InkWell(
+        key: const Key('single_image'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: uploading ? null : _pick,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            border: Border.all(color: cs.outlineVariant),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 72,
+                height: 72,
+                child: uploading
+                    ? const Center(child: CircularProgressIndicator.adaptive())
+                    : has
+                    ? NetImage(url, size: 72)
+                    : Container(
+                        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+                        child: Icon(Icons.add_a_photo_rounded, color: cs.outline),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(
+                      uploading ? (ar ? 'جاري الرفع…' : 'Uploading…') : (has ? (ar ? 'اضغط للتغيير أو الحذف' : 'Tap to change or remove') : (ar ? 'اضغط لإضافة صورة' : 'Tap to add an image')),
+                      style: TextStyle(fontSize: 12.5, color: cs.primary),
+                    ),
+                    if (widget.hint != null) Text(widget.hint!, style: TextStyle(fontSize: 11.5, color: cs.outline)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // ===================== صور المنتج =====================
