@@ -2,10 +2,12 @@ import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
 import '../../core/l10n.dart';
 import '../../core/nav.dart';
+import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 
@@ -413,11 +415,12 @@ typedef MediaFolder = ({int? id, String name});
 
 /// أيقونة مجلد كبيرة مع الاسم (مثل مجلدات ويندوز)
 class FolderTile extends StatelessWidget {
-  const FolderTile({super.key, required this.name, this.info, required this.onTap, this.selected = false, this.icon = Icons.folder_rounded, this.color = Brand.sun});
+  const FolderTile({super.key, required this.name, this.info, required this.onTap, this.onLongPress, this.selected = false, this.icon = Icons.folder_rounded, this.color = Brand.sun});
 
   final String name;
   final String? info;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final bool selected;
   final IconData icon;
   final Color color;
@@ -427,6 +430,7 @@ class FolderTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
@@ -454,7 +458,8 @@ class FolderTile extends StatelessWidget {
 }
 
 /// اختيار مجلد للرفع من المجلدات الموجودة (all_folders) أو إنشاء مجلد جديد ← POST admin/media/folders
-Future<MediaFolder?> pickMediaFolder(BuildContext context) async {
+/// move = نقل صور موجودة (بدل الرفع)
+Future<MediaFolder?> pickMediaFolder(BuildContext context, {bool move = false}) async {
   final api = apiOf(context);
   List<Map<String, dynamic>> all;
   try {
@@ -470,12 +475,14 @@ Future<MediaFolder?> pickMediaFolder(BuildContext context) async {
     showDragHandle: true,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (c) => _FolderSheet(all: all),
+    builder: (c) => _FolderSheet(all: all, move: move),
   );
 }
 
 class _FolderSheet extends StatefulWidget {
-  const _FolderSheet({required this.all});
+  const _FolderSheet({required this.all, this.move = false});
+
+  final bool move;
 
   final List<Map<String, dynamic>> all;
 
@@ -519,8 +526,10 @@ class _FolderSheetState extends State<_FolderSheet> {
   }
 
   void _choose() {
-    MediaPrefs.lastFolder = cur;
-    MediaPrefs.lastFolderName = curName;
+    if (!widget.move) {
+      MediaPrefs.lastFolder = cur;
+      MediaPrefs.lastFolderName = curName;
+    }
     Navigator.pop(context, (id: cur, name: curName));
   }
 
@@ -534,11 +543,11 @@ class _FolderSheetState extends State<_FolderSheet> {
       maxChildSize: .92,
       builder: (c, scroll) => Column(
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Text('اختر المجلد اللي تنرفع فيه الصور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              child: Text(widget.move ? 'اختر المجلد اللي تنتقل له' : 'اختر المجلد اللي تنرفع فيه الصور', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             ),
           ),
           // المسار: الرئيسي › سماعات › سوني (ضغطة للرجوع)
@@ -599,8 +608,8 @@ class _FolderSheetState extends State<_FolderSheet> {
                 child: FilledButton.icon(
                   key: const Key('folder_pick'),
                   onPressed: _choose,
-                  icon: const Icon(Icons.cloud_upload_rounded),
-                  label: Text('ارفع هنا: $curName', overflow: TextOverflow.ellipsis),
+                  icon: Icon(widget.move ? Icons.drive_file_move_rounded : Icons.cloud_upload_rounded),
+                  label: Text('${widget.move ? 'انقل هنا' : 'ارفع هنا'}: $curName', overflow: TextOverflow.ellipsis),
                 ),
               ),
             ),
@@ -721,8 +730,106 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     _load();
   }
 
+  // ----- إدارة المكتبة (المالك والمدير): إعادة تسمية، نقل، حذف -----
+
+  bool get canManage => context.read<Session>().can('products_edit');
+
+  void _reload() {
+    setState(picked.clear);
+    _load();
+  }
+
+  Future<void> _folderMenu(Map<String, dynamic> f) async {
+    final name = f['name'].toString();
+    final a = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            ListTile(
+              key: const Key('mf_rename'),
+              leading: const Icon(Icons.edit_rounded, color: Brand.teal),
+              title: const Text('إعادة تسمية'),
+              onTap: () => Navigator.pop(c, 'rename'),
+            ),
+            ListTile(
+              key: const Key('mf_delete'),
+              leading: const Icon(Icons.delete_outline_rounded, color: Brand.red),
+              title: const Text('حذف المجلد'),
+              subtitle: const Text('الصور اللي داخله ما تنحذف'),
+              onTap: () => Navigator.pop(c, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (a == null || !mounted) return;
+    final api = apiOf(context);
+    if (a == 'rename') {
+      final n = await promptText(context, 'إعادة تسمية المجلد', initial: name);
+      if (n == null || n.trim().isEmpty || n.trim() == name) return;
+      if (await run(api.post('admin/media/folders/${f['id']}', {'name': n.trim(), 'parent_id': f['parent_id']})) != null && mounted) _load();
+      return;
+    }
+    final files = (f['files'] as num?)?.toInt() ?? 0, subs = (f['folders'] as num?)?.toInt() ?? 0;
+    final inside = [if (files > 0) '$files صورة', if (subs > 0) '$subs مجلد'].join(' و');
+    if (!await confirm(context, 'حذف مجلد «$name»؟\n${inside.isEmpty ? 'المجلد فاضي.' : 'اللي داخله ($inside) ما ينحذف، ينتقل للمجلد الأعلى.'}', ok: 'حذف المجلد', danger: true)) return;
+    if (await run(api.delete('admin/media/folders/${f['id']}')) == null || !mounted) return;
+    if (MediaPrefs.lastFolder == (f['id'] as num).toInt()) MediaPrefs.lastFolder = null;
+    _load();
+  }
+
+  /// الخادم يحسب استخدام الأقسام والعلامات فقط (used)، لا المنتجات ← التحذير يذكرها دائماً
+  Future<bool> _confirmDelete(List<Map<String, dynamic>> files) {
+    final used = files.where((m) => ((m['used'] as num?) ?? 0) > 0).length;
+    final n = files.length;
+    return confirm(
+      context,
+      'حذف ${n == 1 ? 'الصورة' : '$n صور'} نهائياً؟\n\n'
+      '${used > 0 ? '• ${n == 1 ? 'هذه الصورة مستخدمة' : '$used منها مستخدمة'} في قسم أو علامة تجارية، وبتختفي منها.\n' : ''}'
+      '• ⚠️ إذا كانت مستخدمة في منتج أو سلايدر أو صفحة، بتظهر مكسورة عند العملاء. المتجر ما يعطينا عددها، فتأكد قبل.\n'
+      '• ما تقدر ترجعها بعد الحذف.',
+      ok: 'حذف',
+      danger: true,
+    );
+  }
+
+  Future<void> _bulkDelete() async {
+    if (!await _confirmDelete(picked.values.toList()) || !mounted) return;
+    if (await run(apiOf(context).post('admin/media/bulk', {'action': 'delete', 'ids': picked.keys.toList()})) != null && mounted) _reload();
+  }
+
+  Future<void> _bulkMove() async {
+    final to = await pickMediaFolder(context, move: true);
+    if (to == null || !mounted) return;
+    if (await run(apiOf(context).post('admin/media/bulk', {'action': 'move', 'ids': picked.keys.toList(), 'folder_id': to.id})) != null && mounted) _reload();
+  }
+
+  Future<void> _details(Map<String, dynamic> m) async {
+    final a = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _MediaSheet(file: m, canEdit: canManage),
+    );
+    if (a == null || !mounted) return;
+    if (a == 'saved') return _load();
+    picked
+      ..clear()
+      ..[(m['id'] as num).toInt()] = m;
+    a == 'move' ? await _bulkMove() : await _bulkDelete();
+    if (mounted && picked.isNotEmpty) setState(picked.clear);
+  }
+
   void _tapFile(Map<String, dynamic> m) {
-    if (!widget.select) return;
+    if (!widget.select && picked.isEmpty) {
+      _details(m);
+      return;
+    }
     if (widget.single) {
       Navigator.pop(context, [m]);
       return;
@@ -731,7 +838,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     setState(() {
       if (picked.containsKey(id)) {
         picked.remove(id);
-      } else if (picked.length < widget.max) {
+      } else if (!widget.select || picked.length < widget.max) {
         picked[id] = m;
       } else {
         toast('الحد الأقصى ${widget.max} صورة.', error: true);
@@ -749,7 +856,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     final parent = crumbs.length >= 2 ? (crumbs[crumbs.length - 2]['id'] as num?)?.toInt() : null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.select ? (widget.single ? 'اختر صورة' : 'اختر الصور') : 'مكتبة الصور'),
+        title: Text(widget.select ? (widget.single ? 'اختر صورة' : 'اختر الصور') : (picked.isEmpty ? 'مكتبة الصور' : 'محدد: ${picked.length}')),
         actions: [IconButton(key: const Key('media_new_folder'), tooltip: 'مجلد جديد هنا', onPressed: _newFolder, icon: const Icon(Icons.create_new_folder_rounded))],
       ),
       floatingActionButton: uploading > 0
@@ -769,6 +876,31 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                   onPressed: picked.isEmpty ? null : () => Navigator.pop(context, picked.values.toList()),
                   icon: const Icon(Icons.check_rounded),
                   label: Text(picked.isEmpty ? 'اختر الصور' : 'إضافة ${picked.length}'),
+                ),
+              ),
+            )
+          : (!widget.select && picked.isNotEmpty)
+          ? SafeArea(
+              child: Padding(
+                key: const Key('media_bulk'),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(key: const Key('media_move'), onPressed: _bulkMove, icon: const Icon(Icons.drive_file_move_rounded), label: const Text('نقل')),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const Key('media_delete'),
+                        style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: Colors.white),
+                        onPressed: _bulkDelete,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: const Text('حذف'),
+                      ),
+                    ),
+                    IconButton(tooltip: 'إلغاء التحديد', onPressed: () => setState(picked.clear), icon: const Icon(Icons.close_rounded)),
+                  ],
                 ),
               ),
             )
@@ -805,7 +937,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                     crossAxisSpacing: 4,
                     children: [
                       if (folder != null) FolderTile(key: const Key('mf_up'), name: 'رجوع', icon: Icons.drive_folder_upload_rounded, color: cs.outline, onTap: () => _open(parent)),
-                      for (final f in folders) FolderTile(key: Key('mf_${f['id']}'), name: f['name'].toString(), info: '${f['files'] ?? 0} صورة', onTap: () => _open((f['id'] as num).toInt())),
+                      for (final f in folders)
+                        FolderTile(
+                          key: Key('mf_${f['id']}'),
+                          name: f['name'].toString(),
+                          info: '${f['files'] ?? 0} صورة',
+                          onTap: () => _open((f['id'] as num).toInt()),
+                          onLongPress: canManage ? () => _folderMenu(f) : null,
+                        ),
                       FolderTile(key: const Key('mf_new'), name: 'مجلد جديد', icon: Icons.create_new_folder_rounded, color: Brand.teal, onTap: _newFolder),
                     ],
                   ),
@@ -814,7 +953,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                      child: Text('الصور (${files.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      child: Text('الصور (${files.length})${!widget.select && canManage ? ' — ضغطة مطوّلة لتحديد عدة صور' : ''}', style: const TextStyle(fontWeight: FontWeight.w800)),
                     ),
                   ),
                 if (files.isEmpty)
@@ -839,6 +978,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                         InkWell(
                           key: Key('mi_${m['id']}'),
                           onTap: () => _tapFile(m),
+                          onLongPress: widget.select || !canManage ? null : () => setState(() => picked[(m['id'] as num).toInt()] = m),
                           borderRadius: BorderRadius.circular(12),
                           child: Stack(
                             fit: StackFit.expand,
@@ -861,6 +1001,97 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// تفاصيل صورة: الاسم والنص البديل ← POST admin/media/{id}، ونقل/حذف (يرجع saved | move | delete)
+class _MediaSheet extends StatefulWidget {
+  const _MediaSheet({required this.file, required this.canEdit});
+
+  final Map<String, dynamic> file;
+  final bool canEdit;
+
+  @override
+  State<_MediaSheet> createState() => _MediaSheetState();
+}
+
+class _MediaSheetState extends State<_MediaSheet> {
+  late final title = TextEditingController(text: (widget.file['title'] ?? '').toString());
+  late final alt = TextEditingController(text: (widget.file['alt'] ?? '').toString());
+
+  @override
+  void dispose() {
+    title.dispose();
+    alt.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.file;
+    final used = (m['used'] as num?)?.toInt() ?? 0;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Center(child: NetImage((m['url'] ?? m['thumb'])?.toString(), size: 200, radius: 14)),
+          const SizedBox(height: 10),
+          Text(
+            [m['name'], if (m['width'] != null) '${m['width']}×${m['height']}', if (used > 0) 'مستخدمة في $used قسم أو علامة'].where((e) => (e ?? '').toString().isNotEmpty).join(' · '),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.outline),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('mi_title'),
+            controller: title,
+            enabled: widget.canEdit,
+            maxLength: 160,
+            decoration: const InputDecoration(labelText: 'اسم الصورة', counterText: ''),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('mi_alt'),
+            controller: alt,
+            enabled: widget.canEdit,
+            maxLength: 160,
+            decoration: const InputDecoration(labelText: 'وصفها لمحركات البحث', counterText: ''),
+          ),
+          if (widget.canEdit) ...[
+            const SizedBox(height: 14),
+            BusyButton(
+              key: const Key('mi_save'),
+              label: 'حفظ',
+              icon: Icons.check_rounded,
+              onPressed: () async {
+                final r = await run(apiOf(context).post('admin/media/${m['id']}', {'title': title.text.trim(), 'alt': alt.text.trim()}));
+                if (r != null && context.mounted) Navigator.pop(context, 'saved');
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(key: const Key('mi_move'), onPressed: () => Navigator.pop(context, 'move'), icon: const Icon(Icons.drive_file_move_rounded), label: const Text('نقل')),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('mi_delete'),
+                    style: OutlinedButton.styleFrom(foregroundColor: Brand.red),
+                    onPressed: () => Navigator.pop(context, 'delete'),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('حذف'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

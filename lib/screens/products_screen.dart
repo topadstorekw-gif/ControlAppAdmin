@@ -11,8 +11,11 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'catalog/product_images.dart';
 import 'home_shell.dart';
+import 'pos/pos_core.dart';
 import 'pos/reports_screen.dart';
 import 'pos/scan_screen.dart';
+import 'product_extras.dart';
+import 'product_grid_screen.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key, this.initialStock = ''});
@@ -28,6 +31,70 @@ class _ProductsScreenState extends State<ProductsScreen> {
   String q = '';
   late final PagedController ctl;
   int _seen = 0;
+
+  /// تحديد عدة منتجات (ضغطة مطوّلة): إظهار/إخفاء/حذف ← POST admin/products/bulk {action: show|hide|delete, ids}
+  final Map<int, Map<String, dynamic>> sel = {};
+
+  void _toggle(Map<String, dynamic> p) => setState(() {
+    final id = (p['id'] as num).toInt();
+    sel.containsKey(id) ? sel.remove(id) : sel[id] = p;
+  });
+
+  Future<void> _bulk(String action) async {
+    final n = sel.length;
+    final names = sel.values.take(3).map((p) => '«${p['name']}»').join('، ');
+    final what = n == 1 ? 'منتج واحد' : (n == 2 ? 'منتجين' : '$n ${n <= 10 ? 'منتجات' : 'منتج'}');
+    if (action == 'hide' && !await confirm(context, 'إخفاء $what من المتجر؟ العملاء ما يشوفونها، وتقدر ترجعها بأي وقت.', ok: 'إخفاء')) return;
+    if (!mounted) return;
+    if (action == 'delete') {
+      final units = sel.values.where((p) => !isExternal(p)).fold<int>(0, (t, p) => t + ((p['stock'] as num?)?.toInt() ?? 0));
+      final value = sel.values.where((p) => !isExternal(p)).fold<double>(0, (t, p) => t + ((p['cost'] as num?) ?? 0) * ((p['stock'] as num?) ?? 0));
+      final ok = await confirm(
+        context,
+        'حذف $what نهائياً؟\n$names${n > 3 ? '…' : ''}\n\n'
+        '${units > 0 ? '• كمياتها الظاهرة ($units قطعة${value > 0 ? '، تكلفتها ${Fmt.money(value)}' : ''}) تطلع من المخزون ورأس المال.\n' : ''}'
+        '• الطلبات القديمة تحتفظ بالاسم والسعر.\n'
+        '• ⚠️ ما تقدر ترجعها بعد الحذف.\n\n'
+        'إذا تبي توقف بيعها بس، اختر «إخفاء».',
+        ok: 'حذف $what',
+        danger: true,
+      );
+      if (!ok) return;
+    }
+    if (!mounted) return;
+    final r = await run(apiOf(context).post('admin/products/bulk', {'action': action, 'ids': sel.keys.toList()}));
+    if (r == null || !mounted) return;
+    setState(sel.clear);
+    ctl.refresh();
+  }
+
+  Widget _bulkBar() => SafeArea(
+    child: Padding(
+      key: const Key('bulk_bar'),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Row(
+        children: [
+          for (final (a, label, icon, color) in const [
+            ('show', 'إظهار', Icons.visibility_rounded, Brand.green),
+            ('hide', 'إخفاء', Icons.visibility_off_rounded, Brand.slate),
+            ('delete', 'حذف', Icons.delete_outline_rounded, Brand.red),
+          ])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: FilledButton.icon(
+                  key: Key('bulk_$a'),
+                  style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                  onPressed: () => _bulk(a),
+                  icon: Icon(icon, size: 18),
+                  label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 
   /// فلتر العلامة التجارية (brand= في admin/products)
   Map<String, dynamic>? brand;
@@ -214,8 +281,36 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final s = context.watch<Session>();
     final seesCost = ctl.meta['sees_cost'] == true || s.role == 'owner' || s.role == 'manager';
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('products'))),
-      floatingActionButton: s.can('products_edit')
+      appBar: sel.isEmpty
+          ? AppBar(
+              title: Text(context.tr('products')),
+              actions: [
+                if (s.can('products_edit'))
+                  ListenableBuilder(
+                    listenable: ctl,
+                    builder: (_, _) => ctl.items.isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(key: const Key('bulk_start'), tooltip: 'تحديد عدة منتجات', icon: const Icon(Icons.checklist_rounded), onPressed: () => _toggle(ctl.items.first)),
+                  ),
+              ],
+            )
+          : AppBar(
+              leading: IconButton(key: const Key('bulk_cancel'), icon: const Icon(Icons.close_rounded), onPressed: () => setState(sel.clear)),
+              title: Text('محدد: ${sel.length}'),
+              actions: [
+                TextButton(
+                  key: const Key('bulk_all'),
+                  onPressed: () => setState(() {
+                    for (final p in ctl.items) {
+                      sel[(p['id'] as num).toInt()] = p;
+                    }
+                  }),
+                  child: const Text('تحديد الظاهر'),
+                ),
+              ],
+            ),
+      bottomNavigationBar: sel.isEmpty ? null : _bulkBar(),
+      floatingActionButton: s.can('products_edit') && sel.isEmpty
           ? FloatingActionButton(
               heroTag: 'new-product',
               onPressed: () async {
@@ -327,7 +422,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
             child: PagedList(
               controller: ctl,
               emptyIcon: Icons.inventory_2_outlined,
-              itemBuilder: (context, p) => _ProductTile(product: p, onChanged: ctl.refresh, canEdit: s.can('stock_edit')),
+              itemBuilder: (context, p) => _ProductTile(
+                product: p,
+                onChanged: ctl.refresh,
+                canEdit: s.can('stock_edit'),
+                selected: sel.isEmpty ? null : sel.containsKey((p['id'] as num).toInt()),
+                onSelect: s.can('products_edit') ? () => _toggle(p) : null,
+              ),
             ),
           ),
         ],
@@ -337,7 +438,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
 }
 
 class _ProductTile extends StatelessWidget {
-  const _ProductTile({required this.product, required this.onChanged, required this.canEdit});
+  const _ProductTile({required this.product, required this.onChanged, required this.canEdit, this.selected, this.onSelect});
+
+  /// null = خارج وضع التحديد
+  final bool? selected;
+  final VoidCallback? onSelect;
 
   final Map<String, dynamic> product;
   final VoidCallback onChanged;
@@ -352,10 +457,14 @@ class _ProductTile extends StatelessWidget {
     final stockStatus = stock == 0 ? 'cancelled' : (stock <= low && !ext ? 'pending' : 'completed');
     final ar = context.l.isAr;
     return Card(
+      key: Key('pt_${p['id']}'),
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      color: selected == true ? Brand.teal.withValues(alpha: .14) : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
+        onLongPress: onSelect,
         onTap: () async {
+          if (selected != null) return onSelect?.call();
           await push(context, ProductDetailScreen(productId: (p['id'] as num).toInt()));
           onChanged();
         },
@@ -363,6 +472,11 @@ class _ProductTile extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
+              if (selected != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 10),
+                  child: Icon(selected! ? Icons.check_circle_rounded : Icons.circle_outlined, color: selected! ? Brand.teal : Theme.of(context).colorScheme.outline),
+                ),
               Opacity(opacity: p['is_visible'] == true ? 1 : .45, child: NetImage(p['image']?.toString(), size: 60)),
               const SizedBox(width: 12),
               Expanded(
@@ -422,7 +536,7 @@ class _ProductTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (canEdit)
+              if (canEdit && selected == null)
                 IconButton(
                   key: Key('quick_${p['id']}'),
                   tooltip: context.l.isAr ? 'تحرير سريع' : 'Quick edit',
@@ -431,7 +545,7 @@ class _ProductTile extends StatelessWidget {
                     if (await showQuickEdit(context, p)) onChanged();
                   },
                 ),
-              if (canEdit && !ext)
+              if (canEdit && !ext && selected == null)
                 IconButton(
                   tooltip: context.tr('add_stock'),
                   icon: const Icon(Icons.add_box_outlined),
@@ -891,12 +1005,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
                           },
                   ),
                   KV(context.tr('sku'), (p['sku'] ?? '—').toString()),
+                  if ((p['barcode'] ?? '').toString().isNotEmpty) KV(ar ? 'الباركود' : 'Barcode', p['barcode'].toString()),
                   KV(context.tr('weight'), (p['weight_kg'] ?? '—').toString()),
+                  if (p['preorder'] == true) KV(ar ? 'حجز مسبق' : 'Pre-order', (p['preorder_note'] ?? '').toString().isEmpty ? '✓' : p['preorder_note'].toString()),
                   KV(context.tr('featured'), p['is_featured'] == true ? '✓' : '—'),
                   KV(ar ? 'آخر تحديث' : 'Updated', Fmt.date(p['updated_at'], ar: ar)),
                 ],
               ),
             ),
+            // options يرجع فقط إذا نقطة البيع مفعّلة
+            if (p['options'] != null && s.can('products_edit')) ProductOptionsCard(product: p, onReturn: reload),
             if ((p['short_description'] ?? '').toString().isNotEmpty) SectionCard(title: context.tr('short_desc'), child: Text(p['short_description'].toString())),
             if (((p['highlights'] ?? []) as List).isNotEmpty)
               SectionCard(
@@ -910,6 +1028,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
               SectionCard(
                 title: ar ? 'المواصفات' : 'Specs',
                 child: Column(children: [for (final sp in (p['specs'] as List).cast<Map>()) KV(sp['k'].toString(), sp['v'].toString())]),
+              ),
+            if (plainDescription(p['description']?.toString()).isNotEmpty)
+              SectionCard(
+                title: ar ? 'وصف المنتج' : 'Description',
+                child: Text(plainDescription(p['description']?.toString()), style: const TextStyle(height: 1.6)),
               ),
           ],
         );
@@ -946,6 +1069,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// حالة المنتج المحفوظة: is_external يُرسل فقط إذا غيّرها المستخدم
   bool wasExt = false;
 
+  /// حقول نقطة البيع (الباركود، IMEI، خدمة) متاحة في الخادم
+  bool posReady = false;
+
   /// هل يدعم الخادم «منتج خارجي»؟ (منتج محفوظ: الحقل موجود، منتج جديد: external من قائمة المنتجات)
   bool extReady = false;
 
@@ -959,9 +1085,25 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     wasExt = isExternal(p);
     extReady = p.containsKey('is_external');
     extOn = !wasExt || (stockSeen ?? 0) > 0;
-    for (final k in ['name_ar', 'name_en', 'price', 'sale_price', 'sku', 'stock_qty', 'low_stock_threshold', 'weight_kg', 'short_description', 'meta_title', 'meta_description', 'warranty_months']) {
+    for (final k in [
+      'name_ar',
+      'name_en',
+      'price',
+      'sale_price',
+      'sku',
+      'stock_qty',
+      'low_stock_threshold',
+      'weight_kg',
+      'short_description',
+      'meta_title',
+      'meta_description',
+      'warranty_months',
+      'preorder_note',
+    ]) {
       c(k);
     }
+    posReady = p.containsKey('barcode');
+    if (posReady) c('barcode');
     // تكلفة الشراء: للمالك والمدير فقط (الخادم يخفيها عن الموظف)
     final role = context.read<Session>().role;
     seesCost = p['sees_cost'] == true || role == 'owner' || role == 'manager';
@@ -969,7 +1111,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     c('price').addListener(() => setState(() {}));
     c('sale_price').addListener(() => setState(() {}));
     _loadLists();
-    if (widget.product == null) _checkExternal();
+    if (widget.product == null) _checkServer();
   }
 
   Future<void> _loadLists() async {
@@ -986,13 +1128,109 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     }
   }
 
-  Future<void> _checkExternal() async {
+  /// منتج جديد: ما الذي يدعمه الخادم (منتج خارجي، نقطة البيع)
+  Future<void> _checkServer() async {
     try {
       final r = await apiOf(context).get('admin/products', {'per': 1});
-      if (mounted && r['external'] == true) setState(() => extReady = true);
+      if (!mounted) return;
+      setState(() {
+        extReady = r['external'] == true;
+        posReady = r['pos'] == true;
+        if (posReady) c('barcode');
+      });
     } on ApiException {
       // بدون الخيار
     }
+  }
+
+  Future<void> _newBarcode() async {
+    if (f['barcode']!.text.trim().isNotEmpty && !await confirm(context, 'المنتج عنده باركود. تستبدله برقم جديد؟ الملصقات القديمة ما راح تشتغل.', ok: 'رقم جديد')) return;
+    if (!mounted) return;
+    final r = await Pos.run(context, Pos.get(context, 'barcode/new'));
+    if (r?['barcode'] != null && mounted) setState(() => f['barcode']!.text = r!['barcode'].toString());
+  }
+
+  /// خدمة بدون مخزون: البيع لا ينقص الكمية ← تنبيه إذا كان للمنتج كمية
+  Future<void> _setService(bool on) async {
+    final q = int.tryParse(f['stock_qty']!.text.trim()) ?? 0;
+    if (on && q > 0) {
+      final ok = await confirm(context, 'تحويله إلى خدمة؟\n\n• كميته ($q) ما تنقص لما ينباع.\n• ما يطلع في ورقة جرد المخزون.\n\nاستخدمها للتركيب والصيانة فقط، مو للبضاعة.', ok: 'خدمة');
+      if (!ok || !mounted) return;
+    }
+    setState(() => p['is_service'] = on);
+  }
+
+  Widget _salesSection() {
+    final ext = isExternal(p);
+    return SectionCard(
+      title: 'البيع في المحل والحجز',
+      icon: Icons.point_of_sale_rounded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (posReady)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextFormField(
+                key: const Key('pe_barcode'),
+                controller: f['barcode'],
+                textDirection: TextDirection.ltr,
+                maxLength: 64,
+                decoration: InputDecoration(
+                  labelText: 'الباركود',
+                  counterText: '',
+                  prefixIcon: IconButton(key: const Key('pe_barcode_new'), tooltip: 'رقم جديد', icon: const Icon(Icons.auto_awesome_rounded), onPressed: _newBarcode),
+                  suffixIcon: IconButton(
+                    key: const Key('pe_barcode_scan'),
+                    tooltip: 'مسح بالكاميرا',
+                    icon: const Icon(Icons.qr_code_scanner_rounded, color: Brand.teal),
+                    onPressed: () async {
+                      final v = await (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(context);
+                      if (v != null && v.isNotEmpty && mounted) setState(() => f['barcode']!.text = v);
+                    },
+                  ),
+                ),
+                validator: (v) => (v ?? '').trim().isEmpty || RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(v!.trim()) ? null : 'أحرف إنجليزية وأرقام فقط',
+              ),
+            ),
+          if (posReady)
+            SwitchListTile.adaptive(
+              key: const Key('pe_serial'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('يتطلب رقم تسلسلي (IMEI)'),
+              subtitle: const Text('للجوالات والأجهزة: يطلب رقم كل قطعة عند البيع في المحل'),
+              value: p['track_serial'] == true,
+              onChanged: (v) => setState(() => p['track_serial'] = v),
+            ),
+          if (posReady && !ext)
+            SwitchListTile.adaptive(
+              key: const Key('pe_service'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('خدمة بدون مخزون'),
+              subtitle: const Text('مثل التركيب: تنباع بدون كمية'),
+              value: p['is_service'] == true,
+              onChanged: _setService,
+            ),
+          if (!ext)
+            SwitchListTile.adaptive(
+              key: const Key('pe_preorder'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('حجز مسبق'),
+              subtitle: const Text('إذا نفد، العميل يقدر يطلبه وتشحنه لما يوصل'),
+              value: p['preorder'] == true,
+              onChanged: (v) => setState(() => p['preorder'] = v),
+            ),
+          if (!ext && p['preorder'] == true)
+            TextFormField(
+              key: const Key('pe_preorder_note'),
+              controller: f['preorder_note'],
+              maxLength: 150,
+              decoration: const InputDecoration(labelText: 'ملاحظة الحجز (تظهر للعميل)', hintText: 'مثال: يوصل خلال أسبوعين'),
+            ),
+          if (widget.product == null) const Text('المقاسات والألوان: احفظ المنتج أول، وبعدها تلقاها في صفحته.', style: TextStyle(fontSize: 12.5)),
+        ],
+      ),
+    );
   }
 
   void _setExternal(bool on) => setState(() {
@@ -1096,188 +1334,211 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       ),
       body: Form(
         key: _form,
-        child: ListView(
+        // ليست ListView: الخانات تبقى حيّة عند التمرير (المميزات والمواصفات لا تضيع كتابتها) والتحقق يشمل كل الخانات
+        child: SingleChildScrollView(
           padding: const EdgeInsets.only(top: 8, bottom: 24),
-          children: [
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Text(
-                  error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ProductImagesEditor(
-              images: ((p['images'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList(),
-              altOf: () => c('name_ar').text.trim(),
-              onChanged: (l) => setState(() => p['images'] = l),
-            ),
-            SectionCard(
-              title: context.tr('product_details'),
-              child: Column(
-                children: [
-                  field('name_ar', context.tr('name_ar'), req: true),
-                  field('name_en', context.tr('name_en'), dir: TextDirection.ltr),
-                  field('short_description', context.tr('short_desc'), lines: 3),
-                ],
-              ),
-            ),
-            SectionCard(
-              title: context.tr('price'),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: field('price', context.tr('price'), req: true, kb: const TextInputType.numberWithOptions(decimal: true))),
-                      const SizedBox(width: 10),
-                      Expanded(child: field('sale_price', context.tr('sale_price'), kb: const TextInputType.numberWithOptions(decimal: true))),
-                    ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text(
+                    error!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
                   ),
-                  if (seesCost && !isExternal(p)) ...[
-                    TextFormField(
-                      key: const Key('edit_cost'),
-                      controller: f['cost'],
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: numInput,
-                      decoration: InputDecoration(
-                        labelText: ar ? 'تكلفة الشراء (سعر الشراء من المورد)' : 'Purchase cost',
-                        prefixIcon: const Icon(Icons.shopping_cart_checkout_rounded),
-                        helperText: ar ? 'لا تظهر للعملاء — لحساب الأرباح فقط' : 'Hidden from customers — used for profit',
+                ),
+              ProductImagesEditor(
+                images: ((p['images'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+                altOf: () => c('name_ar').text.trim(),
+                onChanged: (l) => setState(() => p['images'] = l),
+              ),
+              SectionCard(
+                title: context.tr('product_details'),
+                child: Column(
+                  children: [
+                    field('name_ar', context.tr('name_ar'), req: true),
+                    field('name_en', context.tr('name_en'), dir: TextDirection.ltr),
+                    field('short_description', context.tr('short_desc'), lines: 3),
+                    ListTile(
+                      key: const Key('pe_description'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.article_outlined, color: Brand.teal),
+                      title: Text(ar ? 'وصف المنتج الكامل' : 'Full description'),
+                      subtitle: Text(
+                        plainDescription(p['description']?.toString()).isEmpty ? (ar ? 'اضغط لكتابة الوصف' : 'Tap to write') : plainDescription(p['description']?.toString()).replaceAll('\n', ' '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      validator: (v) => (v ?? '').trim().isNotEmpty && double.tryParse(v!.trim().replaceAll(',', '.')) == null ? (ar ? 'اكتب رقماً' : 'Number') : null,
-                    ),
-                    _ProfitHint(price: f['sale_price']!.text.trim().isNotEmpty ? f['sale_price']!.text : f['price']!.text, cost: f['cost']!.text),
-                    const SizedBox(height: 12),
-                  ],
-                  // مدة الضمان: تظهر للعميل في صفحة المنتج، والطلب الجديد يأخذها (فارغ = بدون ضمان)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: TextFormField(
-                      key: const Key('pe_warranty'),
-                      controller: f['warranty_months'],
-                      keyboardType: TextInputType.number,
-                      inputFormatters: numFmt(TextInputType.number),
-                      decoration: InputDecoration(
-                        labelText: ar ? 'مدة الضمان بالأشهر' : 'Warranty (months)',
-                        prefixIcon: const Icon(Icons.verified_user_rounded),
-                        suffixText: ar ? 'شهر' : 'mo',
-                        helperText: ar ? 'فارغ = بدون ضمان. يظهر للعميل في صفحة المنتج والفاتورة' : 'Empty = no warranty',
-                      ),
-                      validator: (v) {
-                        final t = NumInput.norm((v ?? '').trim());
-                        if (t.isEmpty) return null;
-                        final m = int.tryParse(t);
-                        return m == null || m < 0 || m > 240 ? (ar ? 'من 0 إلى 240 شهر' : '0–240') : null;
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () async {
+                        final h = await push<String>(context, DescriptionScreen(html: p['description']?.toString()));
+                        if (h != null && mounted) setState(() => p['description'] = h);
                       },
                     ),
-                  ),
-                  if (extReady)
-                    SwitchListTile.adaptive(
-                      key: const Key('pe_external'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(ar ? 'منتج خارجي' : 'External product', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text(ar ? 'للبيع فقط: ما يدخل رأس المال ولا المبيعات ولا الأرباح ولا الجرد.' : 'Sell only: not counted in capital, sales, profit or stock.'),
-                      value: isExternal(p),
-                      onChanged: _setExternal,
-                    ),
-                  if (isExternal(p))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: ExternalSwitch(key: const Key('pe_ext_on'), value: extOn, onChanged: (v) => setState(() => extOn = v)),
-                    )
-                  else
+                  ],
+                ),
+              ),
+              HighlightsEditor(initial: (p['highlights'] ?? []) as List, onChanged: (l) => p['highlights'] = l),
+              SpecsEditor(initial: (p['specs'] ?? []) as List, onChanged: (l) => p['specs'] = l),
+              SectionCard(
+                title: context.tr('price'),
+                child: Column(
+                  children: [
                     Row(
                       children: [
-                        Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),
+                        Expanded(child: field('price', context.tr('price'), req: true, kb: const TextInputType.numberWithOptions(decimal: true))),
                         const SizedBox(width: 10),
-                        Expanded(child: field('low_stock_threshold', context.tr('low_threshold'), kb: TextInputType.number)),
+                        Expanded(child: field('sale_price', context.tr('sale_price'), kb: const TextInputType.numberWithOptions(decimal: true))),
                       ],
                     ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: field(
-                          'sku',
-                          context.tr('sku'),
-                          dir: TextDirection.ltr,
-                          suffix: IconButton(
-                            key: const Key('pe_sku_scan'),
-                            tooltip: ar ? 'مسح بالكاميرا' : 'Scan',
-                            icon: const Icon(Icons.qr_code_scanner_rounded, color: Brand.teal),
-                            onPressed: () async {
-                              final v = await (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(context);
-                              if (v != null && v.isNotEmpty) setState(() => f['sku']!.text = v);
-                            },
+                    if (seesCost && !isExternal(p)) ...[
+                      TextFormField(
+                        key: const Key('edit_cost'),
+                        controller: f['cost'],
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: numInput,
+                        decoration: InputDecoration(
+                          labelText: ar ? 'تكلفة الشراء (سعر الشراء من المورد)' : 'Purchase cost',
+                          prefixIcon: const Icon(Icons.shopping_cart_checkout_rounded),
+                          helperText: ar ? 'لا تظهر للعملاء — لحساب الأرباح فقط' : 'Hidden from customers — used for profit',
+                        ),
+                        validator: (v) => (v ?? '').trim().isNotEmpty && double.tryParse(v!.trim().replaceAll(',', '.')) == null ? (ar ? 'اكتب رقماً' : 'Number') : null,
+                      ),
+                      _ProfitHint(price: f['sale_price']!.text.trim().isNotEmpty ? f['sale_price']!.text : f['price']!.text, cost: f['cost']!.text),
+                      const SizedBox(height: 12),
+                    ],
+                    // مدة الضمان: تظهر للعميل في صفحة المنتج، والطلب الجديد يأخذها (فارغ = بدون ضمان)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: TextFormField(
+                        key: const Key('pe_warranty'),
+                        controller: f['warranty_months'],
+                        keyboardType: TextInputType.number,
+                        inputFormatters: numFmt(TextInputType.number),
+                        decoration: InputDecoration(
+                          labelText: ar ? 'مدة الضمان بالأشهر' : 'Warranty (months)',
+                          prefixIcon: const Icon(Icons.verified_user_rounded),
+                          suffixText: ar ? 'شهر' : 'mo',
+                          helperText: ar ? 'فارغ = بدون ضمان. يظهر للعميل في صفحة المنتج والفاتورة' : 'Empty = no warranty',
+                        ),
+                        validator: (v) {
+                          final t = NumInput.norm((v ?? '').trim());
+                          if (t.isEmpty) return null;
+                          final m = int.tryParse(t);
+                          return m == null || m < 0 || m > 240 ? (ar ? 'من 0 إلى 240 شهر' : '0–240') : null;
+                        },
+                      ),
+                    ),
+                    if (extReady)
+                      SwitchListTile.adaptive(
+                        key: const Key('pe_external'),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(ar ? 'منتج خارجي' : 'External product', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(ar ? 'للبيع فقط: ما يدخل رأس المال ولا المبيعات ولا الأرباح ولا الجرد.' : 'Sell only: not counted in capital, sales, profit or stock.'),
+                        value: isExternal(p),
+                        onChanged: _setExternal,
+                      ),
+                    if (isExternal(p))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: ExternalSwitch(key: const Key('pe_ext_on'), value: extOn, onChanged: (v) => setState(() => extOn = v)),
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),
+                          const SizedBox(width: 10),
+                          Expanded(child: field('low_stock_threshold', context.tr('low_threshold'), kb: TextInputType.number)),
+                        ],
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: field(
+                            'sku',
+                            context.tr('sku'),
+                            dir: TextDirection.ltr,
+                            suffix: IconButton(
+                              key: const Key('pe_sku_scan'),
+                              tooltip: ar ? 'مسح بالكاميرا' : 'Scan',
+                              icon: const Icon(Icons.qr_code_scanner_rounded, color: Brand.teal),
+                              onPressed: () async {
+                                final v = await (productSkuScanner ?? (ctx) => scanCode(ctx, title: 'امسح باركود المنتج'))(context);
+                                if (v != null && v.isNotEmpty) setState(() => f['sku']!.text = v);
+                              },
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(child: field('weight_kg', context.tr('weight'), kb: const TextInputType.numberWithOptions(decimal: true))),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 10),
+                        Expanded(child: field('weight_kg', context.tr('weight'), kb: const TextInputType.numberWithOptions(decimal: true))),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            SectionCard(
-              title: ar ? 'التصنيف' : 'Organization',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<int?>(
-                    isExpanded: true,
-                    initialValue: brands.any((b) => b['id'] == p['brand_id']) ? p['brand_id'] as int? : null,
-                    decoration: InputDecoration(labelText: ar ? 'العلامة التجارية' : 'Brand'),
-                    items: [
-                      const DropdownMenuItem<int?>(value: null, child: Text('—')),
-                      for (final b in brands) DropdownMenuItem<int?>(value: b['id'] as int, child: Text((ar ? b['name_ar'] ?? b['name'] : b['name']).toString())),
-                    ],
-                    onChanged: (v) => setState(() => p['brand_id'] = v),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(ar ? 'الأقسام' : 'Categories', style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final cat in categories)
-                        FilterChip(
-                          label: Text((ar ? cat['name_ar'] : (cat['name_en'] ?? cat['name_ar'])).toString()),
-                          selected: selectedCats.contains(cat['id']),
-                          onSelected: (v) => setState(() {
-                            final s = selectedCats.toSet();
-                            v ? s.add(cat['id'] as int) : s.remove(cat['id']);
-                            p['category_ids'] = s.toList();
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
+              _salesSection(),
+              SectionCard(
+                title: ar ? 'التصنيف' : 'Organization',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<int?>(
+                      isExpanded: true,
+                      initialValue: brands.any((b) => b['id'] == p['brand_id']) ? p['brand_id'] as int? : null,
+                      decoration: InputDecoration(labelText: ar ? 'العلامة التجارية' : 'Brand'),
+                      items: [
+                        const DropdownMenuItem<int?>(value: null, child: Text('—')),
+                        for (final b in brands) DropdownMenuItem<int?>(value: b['id'] as int, child: Text((ar ? b['name_ar'] ?? b['name'] : b['name']).toString())),
+                      ],
+                      onChanged: (v) => setState(() => p['brand_id'] = v),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(ar ? 'الأقسام' : 'Categories', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final cat in categories)
+                          FilterChip(
+                            label: Text((ar ? cat['name_ar'] : (cat['name_en'] ?? cat['name_ar'])).toString()),
+                            selected: selectedCats.contains(cat['id']),
+                            onSelected: (v) => setState(() {
+                              final s = selectedCats.toSet();
+                              v ? s.add(cat['id'] as int) : s.remove(cat['id']);
+                              p['category_ids'] = s.toList();
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            SectionCard(
-              child: Column(
-                children: [
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(context.tr('show_in_store')),
-                    value: p['is_visible'] != false,
-                    onChanged: (v) => setState(() => p['is_visible'] = v),
-                  ),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(context.tr('featured')),
-                    value: p['is_featured'] == true,
-                    onChanged: (v) => setState(() => p['is_featured'] = v),
-                  ),
-                ],
+              SectionCard(
+                child: Column(
+                  children: [
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.tr('show_in_store')),
+                      value: p['is_visible'] != false,
+                      onChanged: (v) => setState(() => p['is_visible'] = v),
+                    ),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.tr('featured')),
+                      value: p['is_featured'] == true,
+                      onChanged: (v) => setState(() => p['is_featured'] = v),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            SectionCard(
-              title: 'SEO',
-              child: Column(children: [field('meta_title', ar ? 'عنوان SEO' : 'Meta title'), field('meta_description', ar ? 'وصف SEO' : 'Meta description', lines: 2)]),
-            ),
-          ],
+              SectionCard(
+                title: 'SEO',
+                child: Column(children: [field('meta_title', ar ? 'عنوان SEO' : 'Meta title'), field('meta_description', ar ? 'وصف SEO' : 'Meta description', lines: 2)]),
+              ),
+            ],
+          ),
         ),
       ),
     );

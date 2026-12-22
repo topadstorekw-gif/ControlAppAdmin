@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import 'catalog/brands_screen.dart';
 import 'catalog/categories_screen.dart';
 import 'catalog/pages_screen.dart';
+import 'catalog/product_images.dart';
 import 'catalog/slider_screen.dart';
 import 'settings/delivery_hours_screen.dart';
 import 'settings/whatsapp_screen.dart';
@@ -20,11 +21,13 @@ import 'pos/pos_customers_screen.dart';
 import 'pos/pos_hub_screen.dart';
 import 'pos/sales_screen.dart';
 import 'pos/sell_screen.dart';
+import 'returns_screen.dart';
 import 'reviews_screen.dart';
 import 'settings/activity_screen.dart';
 import 'settings/appearance_screen.dart';
 import 'settings/backups_screen.dart';
 import 'settings/customer_push_screen.dart';
+import 'settings/ip_blocks_screen.dart';
 import 'settings/mail_screen.dart';
 import 'settings/notifications_screen.dart';
 import 'settings/payments_screen.dart';
@@ -133,7 +136,10 @@ class MoreScreen extends StatelessWidget {
           ]),
           group(l.t('management'), [
             tile(Icons.star_rounded, 'reviews', const ReviewsScreen(), badge: sync.pendingReviews, color: Brand.orange),
+            tile(Icons.assignment_return_rounded, 'returns', const ReturnsScreen(), color: Brand.orange),
             tile(Icons.insights_rounded, 'activity', const ActivityScreen(), show: s.can('activity_view'), color: const Color(0xFF0891B2)),
+            tile(Icons.history_rounded, 'activity_log', const ActivityLogScreen(), show: s.can('activity_view'), color: Brand.blue),
+            tile(Icons.block_rounded, 'ip_blocks', const IpBlocksScreen(), show: s.can('activity_view'), color: Brand.red),
           ]),
           group(l.t('marketing'), [
             tile(Icons.local_offer_rounded, 'coupons', const CouponsScreen(), color: const Color(0xFFE11D48)),
@@ -144,6 +150,7 @@ class MoreScreen extends StatelessWidget {
           group(l.t('catalog'), [
             tile(Icons.category_rounded, 'categories', const CategoriesScreen(), color: Brand.green),
             tile(Icons.workspace_premium_rounded, 'brands', const BrandsScreen(), color: Brand.amber),
+            tile(Icons.photo_library_rounded, 'media_library', const MediaLibraryScreen(), color: Brand.sun),
             tile(Icons.view_carousel_rounded, 'home_slider', const SliderScreen(), color: Brand.teal),
             tile(Icons.web_rounded, 'pages_footer', const PagesScreen(), color: Brand.slate),
           ]),

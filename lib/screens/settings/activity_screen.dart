@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
 import '../../core/l10n.dart';
+import '../../core/nav.dart';
 import '../../widgets/common.dart';
+import 'ip_blocks_screen.dart';
 
 /// النشاط المباشر: الزوار الآن، الزيارات اليوم، آخر الأحداث (يتحدث كل 10 ثوانٍ)
 class ActivityScreen extends StatefulWidget {
@@ -36,7 +38,13 @@ class _ActivityScreenState extends State<ActivityScreen> with Loader {
   Widget build(BuildContext context) {
     final ar = context.l.isAr;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('activity'))),
+      appBar: AppBar(
+        title: Text(context.tr('activity')),
+        actions: [
+          IconButton(key: const Key('act_log'), tooltip: context.tr('activity_log'), icon: const Icon(Icons.history_rounded), onPressed: () => push(context, const ActivityLogScreen())),
+          IconButton(key: const Key('act_blocks'), tooltip: context.tr('ip_blocks'), icon: const Icon(Icons.block_rounded), onPressed: () => push(context, const IpBlocksScreen())),
+        ],
+      ),
       body: body((d) {
         final k = Map<String, dynamic>.from((d['kpis'] ?? {}) as Map);
         final feed = ((d['feed'] ?? []) as List).cast<Map>();
@@ -81,7 +89,8 @@ class _ActivityScreenState extends State<ActivityScreen> with Loader {
                   for (final e in feed)
                     ListTile(
                       dense: true,
-                      leading: Icon(_icon(e['group']?.toString()), size: 20),
+                      onTap: (e['ip'] ?? '').toString().isEmpty ? null : () => showIpSheet(context, e['ip'].toString(), blocked: e['blocked'] == true, onChanged: reload),
+                      leading: Icon(activityIcon(e['group']?.toString()), size: 20),
                       title: Text('${e['type_ar'] ?? e['type']}${(e['label'] ?? '').toString().isNotEmpty ? ' · ${e['label']}' : ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
                       subtitle: Text(
                         [e['customer']?['name'], e['ip'], e['device'], Fmt.ago(e['at'], ar: ar)].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
@@ -97,13 +106,4 @@ class _ActivityScreenState extends State<ActivityScreen> with Loader {
       }),
     );
   }
-
-  static IconData _icon(String? g) => switch (g) {
-    'cart' => Icons.shopping_cart_outlined,
-    'order' => Icons.receipt_long_outlined,
-    'auth' => Icons.login_rounded,
-    'security' => Icons.shield_outlined,
-    'search' => Icons.search,
-    _ => Icons.visibility_outlined,
-  };
 }

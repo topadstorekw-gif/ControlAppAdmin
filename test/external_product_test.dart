@@ -277,6 +277,8 @@ void main() {
     env.server.on('GET', '/api/mobile/admin/orders/5', (_) => {'order': order});
     await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 5)));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byKey(const Key('oi_ext_51')), 200, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
     expect(find.byKey(const Key('oi_ext_51')), findsOneWidget);
     expect(find.byKey(const Key('oi_ext_52')), findsNothing);
   });

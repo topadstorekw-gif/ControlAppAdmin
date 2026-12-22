@@ -6,8 +6,12 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/nav.dart';
 import '../core/session.dart';
+import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'customer_addresses.dart';
+import 'customer_info_screen.dart';
 import 'orders_screen.dart';
+import 'settings/ip_blocks_screen.dart';
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({super.key});
@@ -259,6 +263,29 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> with Loader
                 ],
               ),
             ),
+            SectionCard(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  ListTile(
+                    key: const Key('cu_info'),
+                    leading: const Icon(Icons.fingerprint_rounded, color: Brand.teal),
+                    title: Text(ar ? 'معلومات العميل' : 'Customer info'),
+                    subtitle: Text(ar ? 'من وين سجّل، جهازه، دولته، وسجل دخوله' : 'Sign-up source, device, country and logins'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => push(context, CustomerInfoScreen(customerId: widget.customerId)),
+                  ),
+                  if (s.can('activity_view'))
+                    ListTile(
+                      key: const Key('cu_activity'),
+                      leading: const Icon(Icons.history_rounded, color: Brand.blue),
+                      title: Text(ar ? 'كل نشاطه في المتجر' : 'Full activity'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => push(context, ActivityLogScreen(customerId: widget.customerId, customerName: c['name']?.toString())),
+                    ),
+                ],
+              ),
+            ),
             if (s.can('customers_edit'))
               SectionCard(
                 title: context.tr('account'),
@@ -314,33 +341,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> with Loader
                       ],
                     ),
             ),
-            if (((d['addresses'] ?? []) as List).isNotEmpty)
-              SectionCard(
-                title: context.tr('address'),
-                icon: Icons.location_on_outlined,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final a in (d['addresses'] as List).cast<Map>())
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        // أعمدة customer_addresses: country_code, city, area, block, street, building, floor, apartment
-                        child: Text(
-                          [
-                            a['label'],
-                            if ((a['country_code'] ?? '').toString().isNotEmpty) '${Fmt.countryFlag(a['country_code'].toString())} ${a['city'] ?? ''}'.trim() else a['city'],
-                            a['area'],
-                            if ((a['block'] ?? '').toString().isNotEmpty) 'قطعة ${a['block']}',
-                            a['street'],
-                            a['building'],
-                            if ((a['floor'] ?? '').toString().isNotEmpty) 'دور ${a['floor']}',
-                            if ((a['apartment'] ?? '').toString().isNotEmpty) 'شقة ${a['apartment']}',
-                          ].where((e) => e != null && e.toString().trim().isNotEmpty).join('، '),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+            CustomerAddressesCard(customer: c, addresses: ((d['addresses'] ?? []) as List).cast<Map>(), canEdit: s.can('customers_edit'), onChanged: (l) => setState(() => data!['addresses'] = l)),
           ],
         );
       }),

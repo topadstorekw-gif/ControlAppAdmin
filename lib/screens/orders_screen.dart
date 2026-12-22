@@ -14,6 +14,7 @@ import '../core/nav.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'customer_info_screen.dart';
 import 'customers_screen.dart';
 import 'delivery_feedback.dart';
 import 'home_shell.dart';
@@ -785,6 +786,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                               ),
                             if ((c['email'] ?? '').toString().isNotEmpty)
                               ActionChip(avatar: const Icon(Icons.email_outlined, size: 18), label: Text(context.tr('email')), onPressed: () => _open('mailto:${c['email']}')),
+                            ActionChip(
+                              key: const Key('od_info'),
+                              avatar: const Icon(Icons.fingerprint_rounded, size: 18),
+                              label: Text(ar ? 'معلومات العميل' : 'Customer info'),
+                              onPressed: () => push(context, CustomerInfoScreen(orderId: widget.orderId)),
+                            ),
                           ],
                         ),
                       ],

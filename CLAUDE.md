@@ -14,8 +14,8 @@
   نبّهه واشرح السبب والأثر بكلام بسيط قبل التنفيذ، ونفّذ فقط بعد موافقته.
 - لا تحذف ميزات أو إصلاحات سابقة، ولا تُرجع شيئاً من قائمة «محذوف بطلب المالك».
 - الأمان: لا كلمات مرور ولا مفاتيح سرية ولا .env في git، لا خدمات خارجية، ولا تذكر بريد/بيانات المالك في أي خدمة خارجية.
-- IPA فقط عند الطلب: `gh workflow run ios.yml -R <الريبو> --ref main -f runner=<r>` على macos-15 و macos-15-intel و macos-26 معاً (سعة macOS في GitHub
-  أحياناً ناقصة)، أول واحد ينجح يُنزّل من releases (`TopadAdmin-unsigned.ipa`) ويُرسل للمالك، والباقي يُلغى. ملف zip فقط عند الطلب.
+- IPA فقط عند الطلب، و**نسخة واحدة فقط (22 ديسمبر):** تشغيل واحد لـ `gh workflow run ios.yml -R <الريبو> --ref main -f runner=macos-15-intel`، بدون 3 أجهزة وبدون إعادة تلقائية.
+  إذا فشل: توقف وأخبر المالك. الملف من releases (`TopadAdmin-unsigned.ipa`). ملف zip فقط عند الطلب.
 - **TestFlight (21 ديسمبر):** كل تشغيل لـ ios.yml يرفع أيضاً إلى TestFlight (خطوة «TestFlight (automatic signing)»، continue-on-error) إذا وُجدت Secrets:
   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (نص ملف .p8، مفتاح App Store Connect API بصلاحية Admin و Full Access) و `APPLE_TEAM_ID`. بدون ماك وبدون شهادة:
   أرشيف بدون توقيع ← توقيع محلي «-» بـ Runner.entitlements (aps-environment) ← exportArchive (app-store-connect، automatic، cloud signing بالمفتاح) ← فحص aps-environment ← altool.
@@ -164,7 +164,7 @@
 - **حماية الكمية + حجز مسبق (21 ديسمبر، متجر matjari dd01df4/235bdc1، طلب المالك 1 و 2):** التحرير السريع (`showQuickEdit`) والمحرر الكامل (`ProductEditScreen`، المنتج الموجود فقط)
   وتعديل SKU في فاتورة الشراء ترسل `stock_seen` (الكمية اللي ظهرت عند الفتح): لم تتغير ← الخادم لا يلمس المخزون؛ تغيّرت والمخزون تغيّر بعد الفتح ← 409 `stock_changed`
   ← `currentStock()` (GET admin/products/{id} ‏product.stock_qty، أو الرقم من الرسالة `stockFromMessage`) يحدّث الخانة و stock_seen: السريع يعيد فتح النافذة بنفس القيم، المحرر يعرض الخطأ.
-  حركة المخزون: نوع `preorder` «حجز مسبق» ضمن مجموعة «بيع». لم يُنفّذ (بانتظار المالك): «معلومات العميل» (orders/{id}/customer-info، customers/{id}/info)، إخفاء الحذف مع رمز الكاشير.
+  حركة المخزون: نوع `preorder` «حجز مسبق» ضمن مجموعة «بيع». لم يُنفّذ (بانتظار المالك): إخفاء الحذف مع رمز الكاشير.
 - **«منتج خارجي» للبيع فقط (22 ديسمبر، متجر matjari 9b689e8…7ebd884، طلب المالك):** `isExternal(p)` / `ExternalChip` / `ExternalSwitch` / `availableLabel` في common.dart
   (`is_external` في admin/products و sell/products، و`external` في edit_items وبحث الطلب). كميته في الخادم 9999 (متوفر) أو 0 (متوقف) فلا تُعرض كعدد.
   القائمة: شارة `ext_<id>` + متوفر/غير متوفر، بدون تكلفة وبدون زر إضافة المخزون. التحرير السريع `quick_ext_on` والمحرر `pe_ext_on`: «متوفر للبيع» بدل الكمية والتكلفة، ويُرسل `externalQty()`
@@ -176,6 +176,19 @@
 - **شعار العلامة وصورة القسم (22 ديسمبر، طلب المالك):** `SingleImageField` (`single_image`، في product_images.dart) أعلى نموذج الإضافة/التعديل في brands_screen و categories_screen: تصوير / صور الجوال
   (← مجلد ← رفع) / مكتبة الصور / حذف. يُرسل مع POST admin/brands|categories[/{id}]: `media_id` للصورة الجديدة، أو `remove_image: true` للحذف، ولا شيء إذا لم تُلمس. زر الحفظ معطّل أثناء الرفع.
   اختبارات: `test/catalog_image_test.dart`.
+- **ميزات لوحة الويب الناقصة (22 ديسمبر، طلب المالك 1–5 و7 و9؛ اختبارات `test/store_gaps_test.dart`):**
+  - `returns_screen.dart` الإرجاع والاستبدال (مربع `ss_returns` + المزيد): GET admin/returns?status، PUT returns/{id} {status, admin_note, notify}، PUT returns-settings (مالك/مدير).
+    الخادم **لا** يرجّع المخزون ولا المبلغ مع الحالة ← تنبيه `rt_warn`.
+  - محرر المنتج (`product_extras.dart`): الوصف `DescriptionScreen` نص بسيط ↔ HTML (`descriptionToText` ترجع null لأي تنسيق متقدم ← لا يُعدّل، فقط إضافة في آخره أو استبدال بتأكيد)،
+    `HighlightsEditor`، `SpecsEditor` (يحافظ على icon)، `_salesSection`: باركود (+ `barcode/new`)، IMEI، خدمة بدون مخزون، حجز مسبق. الباركود/IMEI/خدمة تظهر فقط إذا `posReady`.
+    المحرر SingleChildScrollView وليس ListView (وإلا تضيع كتابة الخانات عند التمرير).
+  - `product_grid_screen.dart` المقاسات والألوان (`pd_grid` في صفحة المنتج): systempos/products/{id}/grid و /cells (المتغيّر فقط). الخادم بدون stock_seen ← نقرأ الشبكة قبل الحفظ ونوقف إذا تغيّرت الكمية.
+    الخيار لا يُحذف (يُوقف فقط)، والسعر لا يتغير من هنا إذا عليه خصم.
+  - `customer_info_screen.dart` معلومات العميل (من العميل أو الطلب `od_info`)، `customer_addresses.dart` عناوين العميل (إضافة/تعديل/افتراضي/حذف).
+  - المنتجات: تحديد عدة (ضغطة مطوّلة أو `bulk_start`) ← POST admin/products/bulk {show|hide|delete}، والحذف بتأكيد يذكر الكمية ورأس المال.
+  - `settings/ip_blocks_screen.dart`: `ActivityLogScreen` (السجل الكامل)، `IpBlocksScreen` (المحظورة / كل العناوين)، `showIpSheet`، `blockIp` بتحذير الشبكات المشتركة.
+  - مكتبة الصور (المزيد ← مكتبة الصور): اسم/نص بديل، نقل، حذف (فردي أو تحديد)، إعادة تسمية وحذف المجلد (محتواه يصعد للأعلى). `used` في الخادم للأقسام والعلامات فقط ← التحذير يذكر المنتجات دائماً.
+  - لم يُنفّذ (بانتظار المالك، رقم 8): الاستلام من المحل، مفتاح أسئلة المنتجات، الدخول بواتساب. ولم يطلب: 6 و10 و11 و12.
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
 - **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة
@@ -185,7 +198,7 @@
   ارفع "version" في desktop/package.json مع كل تحديث. تجربة محلية: `TOPAD_PRINT_PDF=<مجلد> xvfb-run -a node_modules/electron/dist/electron . --no-sandbox` يحفظ الطباعة PDF.
 
 ## غير موجود في التطبيق (لوحة الويب فقط)
-إدارة مكتبة الوسائط (حذف/إعادة تسمية) وإضافة شرائح جديدة للسلايدر (رفع صور المنتج موجود)، أقسام الصفحة الرئيسية، محتوى الصفحات (المحرر).
+إضافة شرائح جديدة للسلايدر (رفع صور المنتج موجود)، أقسام الصفحة الرئيسية، محتوى الصفحات (المحرر).
 
 ## مرجع واجهات الخادم للميزات الأخيرة
 

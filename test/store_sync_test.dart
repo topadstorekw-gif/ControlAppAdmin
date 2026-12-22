@@ -1225,6 +1225,8 @@ void main() {
       });
     await t.pumpWidget(env.wrap(const OrderDetailScreen(orderId: 5)));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('+ IMEI'), 200, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
     expect(find.text('🛡️ ضمان سنة · 2026-12-14 ← 2027-12-14'), findsOneWidget);
     expect(find.text('+ IMEI'), findsOneWidget);
     await tap(t, find.byKey(const Key('oi_imei_51')));
