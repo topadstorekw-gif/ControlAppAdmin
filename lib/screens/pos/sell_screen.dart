@@ -32,8 +32,8 @@ class CartLine {
   bool get tracks => product['track_serial'] == true;
   bool get discounted => unit < listPrice - .0005 || discount > 0;
 
-  /// أقصى كمية مسموحة (المخزون) — null للخدمات
-  int? get maxQty => product['is_service'] == true ? null : n(product['stock']).toInt();
+  /// أقصى كمية مسموحة (المخزون) — null للخدمات والمنتج الخارجي المتوفر
+  int? get maxQty => product['is_service'] == true || (isExternal(product) && n(product['stock']) > 0) ? null : n(product['stock']).toInt();
 
   CartLine copy() => CartLine(product, qty: qty, price: price, discount: discount, note: note, serials: [...serials]);
 
@@ -96,8 +96,15 @@ class Cart extends ChangeNotifier {
     final stock = n(p['stock']).toInt();
     final have = (ex?.qty ?? 0) + 1;
     // لا بيع أكثر من المخزون (المنتج النافد لا يُضاف)
-    if (p['is_service'] != true && stock < have) {
-      toast(stock <= 0 ? 'نفدت الكمية: ${p['name']}' : 'الكمية في المخزون $stock فقط: ${p['name']}', error: true);
+    if (p['is_service'] != true && (isExternal(p) ? stock <= 0 : stock < have)) {
+      toast(
+        isExternal(p)
+            ? 'غير متوفر للبيع: ${p['name']}'
+            : stock <= 0
+            ? 'نفدت الكمية: ${p['name']}'
+            : 'الكمية في المخزون $stock فقط: ${p['name']}',
+        error: true,
+      );
       HapticFeedback.heavyImpact();
       return;
     }
@@ -461,7 +468,8 @@ class _ProductCard extends StatelessWidget {
     final stock = n(p['stock']).toInt();
     final service = p['is_service'] == true;
     final out = !service && stock <= 0;
-    final low = !service && !out && stock <= n(p['low_stock']).toInt();
+    final ext = isExternal(p);
+    final low = !service && !ext && !out && stock <= n(p['low_stock']).toInt();
     final cs = Theme.of(context).colorScheme;
     return Pressable(
       onTap: onTap,
@@ -488,7 +496,11 @@ class _ProductCard extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(color: out ? Brand.red : (low ? Brand.amber : Brand.green), borderRadius: BorderRadius.circular(10)),
                         child: Text(
-                          service ? 'خدمة' : (out ? 'نفد' : '$stock'),
+                          ext
+                              ? availableLabel(!out, true)
+                              : service
+                              ? 'خدمة'
+                              : (out ? 'نفد' : '$stock'),
                           style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
                         ),
                       ),
@@ -516,7 +528,15 @@ class _ProductCard extends StatelessWidget {
                           style: const TextStyle(fontWeight: FontWeight.w900, color: Brand.red, fontSize: 13.5),
                         ),
                       ),
-                      if (!showImage) Text(service ? 'خدمة' : '$stock', style: TextStyle(fontSize: 11, color: out ? Brand.red : cs.outline)),
+                      if (!showImage)
+                        Text(
+                          ext
+                              ? availableLabel(!out, true)
+                              : service
+                              ? 'خدمة'
+                              : '$stock',
+                          style: TextStyle(fontSize: 11, color: out ? Brand.red : cs.outline),
+                        ),
                     ],
                   ),
                 ],

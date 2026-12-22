@@ -75,7 +75,16 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
       if (existing >= 0) {
         items[existing]['qty'] = ((items[existing]['qty'] as num) + 1).toInt();
       } else {
-        items.add({'product_id': p['product_id'], 'variant_id': p['variant_id'], 'name': p['name'], 'price': p['price'], 'qty': 1, 'image': p['image'], 'stock': p['stock']});
+        items.add({
+          'product_id': p['product_id'],
+          'variant_id': p['variant_id'],
+          'name': p['name'],
+          'price': p['price'],
+          'qty': 1,
+          'image': p['image'],
+          'stock': p['stock'],
+          'external': p['external'],
+        });
       }
     });
   }
@@ -101,7 +110,8 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
       'country': country,
       for (final k in ['governorate', 'city', 'area', 'block', 'street', 'avenue', 'building']) k: f[k]!.text.trim(),
       'items': [
-        for (final i in items) {'product_id': i['product_id'], 'variant_id': i['variant_id'], 'name': i['name'], 'price': i['price'], 'qty': i['qty']},
+        // id السطر: المنتج الخارجي المحذوف من المتجر يبقى خارجياً في الطلب
+        for (final i in items) {'id': ?i['id'], 'product_id': i['product_id'], 'variant_id': i['variant_id'], 'name': i['name'], 'price': i['price'], 'qty': i['qty']},
       ],
       'shipping_fee': double.tryParse(f['shipping_fee']!.text) ?? 0,
       'discount': double.tryParse(f['discount']!.text) ?? 0,
@@ -302,6 +312,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(i['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (isExternal(i)) const Padding(padding: EdgeInsets.symmetric(vertical: 3), child: ExternalChip()),
                 InkWell(
                   onTap: () async {
                     final v = await promptText(context, context.tr('price'), initial: '${i['price']}', keyboard: const TextInputType.numberWithOptions(decimal: true));
@@ -377,7 +388,9 @@ class _ProductPickerState extends State<_ProductPicker> {
                       ListTile(
                         leading: NetImage(p['image']?.toString(), size: 44),
                         title: Text(p['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('${p['sku'] ?? ''} · ${context.tr('stock')}: ${p['stock']}'),
+                        subtitle: Text(
+                          '${p['sku'] ?? ''} · ${isExternal(p) ? '${context.l.isAr ? 'منتج خارجي' : 'External'} · ${availableLabel(((p['stock'] as num?) ?? 0) > 0, context.l.isAr)}' : '${context.tr('stock')}: ${p['stock']}'}',
+                        ),
                         trailing: Text(Fmt.money(p['price'] as num?, ar: context.l.isAr)),
                         onTap: () => Navigator.pop(context, p),
                       ),

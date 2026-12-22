@@ -840,7 +840,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with Loader {
                                         ].join(' · '),
                                         style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
                                       ),
-                                      if (i['stock'] != null)
+                                      if (isExternal(i))
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 3),
+                                          child: ExternalChip(key: Key('oi_ext_${i['id']}')),
+                                        )
+                                      else if (i['stock'] != null)
                                         Text('${context.tr('stock')}: ${i['stock']}', style: TextStyle(fontSize: 11.5, color: Fmt.statusColor((i['stock'] as num) > 0 ? 'completed' : 'cancelled'))),
                                       _itemSerials(i, extra['${i['id']}'], canSerials),
                                     ],

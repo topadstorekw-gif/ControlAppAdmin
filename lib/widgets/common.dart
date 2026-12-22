@@ -78,6 +78,42 @@ class StatusChip extends StatelessWidget {
   }
 }
 
+/// «منتج خارجي» (للبيع فقط، ليس من بضاعة المتجر): كميته في الخادم رقم ثابت (9999 متوفر / 0 متوقف) فلا يُعرض كعدد
+bool isExternal(Map<dynamic, dynamic> p) => p['is_external'] == true || p['external'] == true;
+
+/// شارة «منتج خارجي»
+class ExternalChip extends StatelessWidget {
+  const ExternalChip({super.key, this.dense = true});
+
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) => StatusChip('external', label: context.l.isAr ? 'منتج خارجي' : 'External', color: Brand.teal, dense: dense);
+}
+
+/// متوفر للبيع / غير متوفر (بدل الكمية في المنتج الخارجي)
+String availableLabel(bool on, bool ar) => on ? (ar ? 'متوفر' : 'Available') : (ar ? 'غير متوفر' : 'Unavailable');
+
+/// مفتاح «متوفر للبيع» للمنتج الخارجي
+class ExternalSwitch extends StatelessWidget {
+  const ExternalSwitch({super.key, required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = context.l.isAr;
+    return SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      title: Text(ar ? 'متوفر للبيع' : 'Available for sale', style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text(ar ? 'منتج خارجي: يُباع بأي كمية ولا يدخل المخزون والأرباح.' : 'External product: sold in any quantity, not counted in stock or profit.'),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+}
+
 class SectionCard extends StatelessWidget {
   const SectionCard({super.key, this.title, this.trailing, required this.child, this.padding = const EdgeInsets.all(16), this.icon});
 

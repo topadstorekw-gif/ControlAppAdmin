@@ -348,7 +348,8 @@ class _ProductTile extends StatelessWidget {
     final p = product;
     final stock = (p['stock'] as num?)?.toInt() ?? 0;
     final low = (p['low_stock'] as num?)?.toInt() ?? 0;
-    final stockStatus = stock == 0 ? 'cancelled' : (stock <= low ? 'pending' : 'completed');
+    final ext = isExternal(p);
+    final stockStatus = stock == 0 ? 'cancelled' : (stock <= low && !ext ? 'pending' : 'completed');
     final ar = context.l.isAr;
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -402,7 +403,7 @@ class _ProductTile extends StatelessWidget {
                         ),
                       ),
                     // التكلفة تحت السعر (لمن يرى التكلفة)
-                    if (p['cost'] != null)
+                    if (p['cost'] != null && !ext)
                       Text(
                         '${ar ? 'التكلفة' : 'Cost'} ${Fmt.money(p['cost'] as num?, ar: ar)}',
                         style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
@@ -412,7 +413,8 @@ class _ProductTile extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        StatusChip(stockStatus, label: '${context.tr('stock')}: $stock', dense: true),
+                        if (ext) ExternalChip(key: Key('ext_${p['id']}')),
+                        StatusChip(stockStatus, label: ext ? availableLabel(stock > 0, ar) : '${context.tr('stock')}: $stock', dense: true),
                         if (p['is_visible'] != true) StatusChip('refunded', label: context.tr('hidden'), dense: true),
                         if ((p['sku'] ?? '').toString().isNotEmpty) Text(p['sku'].toString(), style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
                       ],
@@ -429,7 +431,7 @@ class _ProductTile extends StatelessWidget {
                     if (await showQuickEdit(context, p)) onChanged();
                   },
                 ),
-              if (canEdit)
+              if (canEdit && !ext)
                 IconButton(
                   tooltip: context.tr('add_stock'),
                   icon: const Icon(Icons.add_box_outlined),
@@ -462,6 +464,8 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
   final sku = TextEditingController(text: s(p['sku']));
   // الكمية اللي ظهرت عند الفتح: لو ما تغيّرت ما يلمس الخادم المخزون، ولو تغيّر المخزون (بيع) بعد الفتح يرجع 409 stock_changed
   int? stockSeen = int.tryParse(stock.text.trim());
+  // منتج خارجي: «متوفر للبيع» بدل الكمية، وبدون تكلفة
+  var extOn = (stockSeen ?? 0) > 0;
   while (true) {
     if (!context.mounted) return false;
     final ok = await showModalBottomSheet<bool>(
@@ -490,8 +494,7 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
               const SizedBox(height: 12),
               f(price, ar ? 'سعر البيع (المتجر والمحل)' : 'Price (store & shop)', key: const Key('quick_price')),
               f(sale, ar ? 'سعر الخصم (اختياري)' : 'Sale price (optional)'),
-              f(cost, ar ? 'التكلفة (اختياري)' : 'Cost (optional)'),
-              f(stock, ar ? 'الكمية' : 'Quantity', decimal: false, key: const Key('quick_stock')),
+              if (!isExternal(p)) ...[f(cost, ar ? 'التكلفة (اختياري)' : 'Cost (optional)'), f(stock, ar ? 'الكمية' : 'Quantity', decimal: false, key: const Key('quick_stock'))],
               f(
                 sku,
                 'SKU',
@@ -507,6 +510,10 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
                   },
                 ),
               ),
+              if (isExternal(p))
+                StatefulBuilder(
+                  builder: (_, set) => ExternalSwitch(key: const Key('quick_ext_on'), value: extOn, onChanged: (v) => set(() => extOn = v)),
+                ),
               FilledButton(key: const Key('quick_save'), onPressed: () => Navigator.pop(c, true), child: Text(c.tr('save'))),
             ],
           ),
@@ -525,8 +532,8 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
         'price': d(price),
         'sale_price': sale.text.trim().isEmpty ? '' : d(sale),
         // فارغ = مسح التكلفة (الخادم يحوّل '' إلى null)
-        'cost': cost.text.trim().isEmpty ? '' : d(cost),
-        'stock_qty': int.tryParse(NumInput.norm(stock.text.trim())),
+        if (!isExternal(p)) 'cost': cost.text.trim().isEmpty ? '' : d(cost),
+        'stock_qty': isExternal(p) ? externalQty(extOn, stockSeen) : int.tryParse(NumInput.norm(stock.text.trim())),
         'stock_seen': stockSeen,
         'sku': sku.text.trim(),
       });
@@ -541,9 +548,13 @@ Future<bool> showQuickEdit(BuildContext context, Map<String, dynamic> p) async {
       stockSeen = now;
       stock.text = '$now';
       p['stock'] = now;
+      p['is_external'] = false; // هذا الرد للمنتج العادي فقط: لو كان خارجياً فقد رجع عادياً من اللوحة
     }
   }
 }
+
+/// الكمية المرسلة لمنتج خارجي: نفس الرقم إذا لم يتغير التوفر، وإلا 1 (متوفر) أو 0 (متوقف) — الخادم يثبّتها
+int externalQty(bool on, int? seen) => on == ((seen ?? 0) > 0) ? (seen ?? 0) : (on ? 1 : 0);
 
 /// الكمية الحالية للمنتج من الخادم (بعد رد 409 stock_changed)
 Future<int?> currentStock(ApiClient api, dynamic id) async {
@@ -816,37 +827,55 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
                 ],
               ),
             ),
-            SectionCard(
-              title: context.tr('stock'),
-              icon: Icons.inventory_rounded,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$stock',
-                          key: const Key('stock_value'),
-                          style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Fmt.statusColor(stock == 0 ? 'cancelled' : (stock <= low ? 'pending' : 'completed'))),
-                        ),
-                        Text('${context.tr('low_threshold')}: $low', style: TextStyle(color: Theme.of(context).colorScheme.outline)),
-                      ],
+            if (isExternal(p))
+              SectionCard(
+                title: ar ? 'منتج خارجي' : 'External product',
+                icon: Icons.storefront_rounded,
+                child: ExternalSwitch(
+                  key: const Key('ext_available'),
+                  value: stock > 0,
+                  onChanged: !s.can('stock_edit')
+                      ? null
+                      : (v) async {
+                          final r = await run(apiOf(context).post('products/${widget.productId}/stock', {'mode': 'set', 'qty': v ? 1 : 0}));
+                          if (r == null || !mounted) return;
+                          toast(r['message']?.toString() ?? '');
+                          setState(() => data!['stock_qty'] = r['stock'] ?? (v ? 1 : 0));
+                        },
+                ),
+              )
+            else
+              SectionCard(
+                title: context.tr('stock'),
+                icon: Icons.inventory_rounded,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$stock',
+                            key: const Key('stock_value'),
+                            style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Fmt.statusColor(stock == 0 ? 'cancelled' : (stock <= low ? 'pending' : 'completed'))),
+                          ),
+                          Text('${context.tr('low_threshold')}: $low', style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (s.can('stock_edit'))
-                    FilledButton.icon(
-                      key: const Key('open_stock'),
-                      onPressed: () async {
-                        final r = await showStockSheet(context, widget.productId, stock, low);
-                        if (r != null) reload();
-                      },
-                      icon: const Icon(Icons.add_box_outlined),
-                      label: Text(context.tr('update_stock')),
-                    ),
-                ],
+                    if (s.can('stock_edit'))
+                      FilledButton.icon(
+                        key: const Key('open_stock'),
+                        onPressed: () async {
+                          final r = await showStockSheet(context, widget.productId, stock, low);
+                          if (r != null) reload();
+                        },
+                        icon: const Icon(Icons.add_box_outlined),
+                        label: Text(context.tr('update_stock')),
+                      ),
+                  ],
+                ),
               ),
-            ),
             SectionCard(
               child: Column(
                 children: [
@@ -911,6 +940,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// الكمية اللي ظهرت عند فتح المنتج (stock_seen): تحمي المخزون من الرجوع لرقم قديم لو انباع شي وقت التعديل
   int? stockSeen;
 
+  /// منتج خارجي: «متوفر للبيع» بدل الكمية والتكلفة (التحويل من/إلى خارجي من لوحة الويب فقط)
+  late bool extOn = ((p['stock_qty'] as num?) ?? 0) > 0;
+
   TextEditingController c(String k) => f.putIfAbsent(k, () => TextEditingController(text: p[k] == null ? '' : '${p[k]}'));
 
   @override
@@ -950,6 +982,12 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       body[e.key] = e.value.text.trim();
     }
     if (!seesCost) body.remove('cost');
+    // الخادم يُبقي المنتج على حالته (عادي/خارجي) إذا لم يصله is_external: لا نرجّع حالة قديمة لو تغيّرت من اللوحة
+    body.remove('is_external');
+    if (isExternal(p)) {
+      body.remove('cost');
+      body['stock_qty'] = externalQty(extOn, stockSeen);
+    }
     body['images'] = ((p['images'] ?? []) as List).map((i) => {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt']}).toList();
     if (stockSeen != null) body['stock_seen'] = stockSeen;
     final api = apiOf(context);
@@ -963,6 +1001,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         final now = await currentStock(api, p['id']) ?? stockFromMessage(e.message);
         if (now != null) {
           stockSeen = now;
+          p['is_external'] = false; // هذا الرد للمنتج العادي فقط
           p['stock_qty'] = now;
           f['stock_qty']?.text = '$now';
         }
@@ -1039,7 +1078,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                       Expanded(child: field('sale_price', context.tr('sale_price'), kb: const TextInputType.numberWithOptions(decimal: true))),
                     ],
                   ),
-                  if (seesCost) ...[
+                  if (seesCost && !isExternal(p)) ...[
                     TextFormField(
                       key: const Key('edit_cost'),
                       controller: f['cost'],
@@ -1077,13 +1116,19 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                       },
                     ),
                   ),
-                  Row(
-                    children: [
-                      Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),
-                      const SizedBox(width: 10),
-                      Expanded(child: field('low_stock_threshold', context.tr('low_threshold'), kb: TextInputType.number)),
-                    ],
-                  ),
+                  if (isExternal(p))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: ExternalSwitch(key: const Key('pe_ext_on'), value: extOn, onChanged: (v) => setState(() => extOn = v)),
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),
+                        const SizedBox(width: 10),
+                        Expanded(child: field('low_stock_threshold', context.tr('low_threshold'), kb: TextInputType.number)),
+                      ],
+                    ),
                   Row(
                     children: [
                       Expanded(

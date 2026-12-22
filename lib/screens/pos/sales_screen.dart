@@ -79,7 +79,8 @@ class _SalesScreenState extends State<SalesScreen> {
     listenable: ctl,
     builder: (context, _) {
       final sel = ctl.items.where((s) => selected.contains(n(s['id']).toInt())).toList();
-      final selTotal = sel.fold<num>(0, (a, s) => a + n(s['total']) - n(s['refunded']));
+      // net من الخادم: بعد المرتجع وبدون المنتجات الخارجية (مثل الربح والتقارير)
+      final selTotal = sel.fold<num>(0, (a, s) => a + (s['net'] != null ? n(s['net']) : n(s['total']) - n(s['refunded'])));
       final selProfit = sel.fold<num>(0, (a, s) => a + n(s['profit']));
       final hasProfit = ctl.items.any((s) => s.containsKey('profit'));
       return Scaffold(

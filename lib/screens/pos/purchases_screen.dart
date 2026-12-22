@@ -935,6 +935,11 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
   }
 
   void _add(Map<String, dynamic> p) {
+    // الخادم يرفض المنتج الخارجي في المشتريات والمخزون
+    if (isExternal(p)) {
+      toast('منتج خارجي — لا يدخل المشتريات: ${p['name']}', error: true);
+      return;
+    }
     final ex = lines.where((l) => l.p['variant_id'] == p['variant_id']).firstOrNull;
     setState(() {
       if (ex != null) {
@@ -1076,8 +1081,8 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
               key: Key('pu_res_${p['variant_id']}'),
               leading: NetImage(p['image']?.toString(), size: 40),
               title: Text([p['name'], p['variant']].where((e) => e != null && e.toString().isNotEmpty).join(' — ')),
-              subtitle: Text('المخزون ${p['stock']} · ${money(p['price'])}${p['cost'] != null ? ' · التكلفة ${moneyShort(p['cost'])}' : ''}'),
-              trailing: const Icon(Icons.add_circle_rounded, color: Brand.teal),
+              subtitle: Text(isExternal(p) ? 'منتج خارجي — لا يدخل المشتريات' : 'المخزون ${p['stock']} · ${money(p['price'])}${p['cost'] != null ? ' · التكلفة ${moneyShort(p['cost'])}' : ''}'),
+              trailing: Icon(isExternal(p) ? Icons.block_rounded : Icons.add_circle_rounded, color: isExternal(p) ? cs.outline : Brand.teal),
               onTap: () => _add(p),
             ),
           const SizedBox(height: 12),

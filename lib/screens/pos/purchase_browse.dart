@@ -110,7 +110,10 @@ class _PurchaseProductPickerState extends State<PurchaseProductPicker> {
     });
   }
 
-  bool get allSelected => items.isNotEmpty && page >= pages && items.every((p) => widget.added.contains(p['variant_id']) || selected.containsKey(p['variant_id']));
+  /// المضاف مسبقاً والمنتج الخارجي (الخادم يرفضه في المشتريات) لا يُختاران
+  bool _locked(Map<String, dynamic> p) => widget.added.contains(p['variant_id']) || isExternal(p);
+
+  bool get allSelected => items.any((p) => !_locked(p)) && page >= pages && items.every((p) => _locked(p) || selected.containsKey(p['variant_id']));
 
   /// تحديد كل منتجات الفلتر الحالي (يحمّل باقي الصفحات أولاً، بحد 600 منتج)
   Future<void> _toggleAll() async {
@@ -128,7 +131,7 @@ class _PurchaseProductPickerState extends State<PurchaseProductPicker> {
     if (!mounted) return;
     setState(() {
       for (final p in items) {
-        if (!widget.added.contains(p['variant_id'])) selected[p['variant_id']] = p;
+        if (!_locked(p)) selected[p['variant_id']] = p;
       }
     });
   }
@@ -208,18 +211,21 @@ class _PurchaseProductPickerState extends State<PurchaseProductPicker> {
                       final p = items[i];
                       final id = p['variant_id'];
                       final added = widget.added.contains(id);
+                      final ext = isExternal(p);
                       final on = added || selected.containsKey(id);
                       return ListTile(
                         key: Key('pb_${p['variant_id']}'),
-                        enabled: !added,
+                        enabled: !_locked(p),
                         leading: NetImage(p['image']?.toString(), size: 46),
                         title: Text(_name(p), maxLines: 2, overflow: TextOverflow.ellipsis),
                         subtitle: Text(
-                          'المخزون ${p['stock']} · ${money(p['price'])}${p['cost'] != null ? ' · التكلفة ${moneyShort(p['cost'])}' : ''}${added ? ' · مضاف' : ''}',
-                          style: TextStyle(fontSize: 12, color: n(p['stock']) <= 0 ? Brand.red : null),
+                          ext
+                              ? 'منتج خارجي — لا يدخل المشتريات'
+                              : 'المخزون ${p['stock']} · ${money(p['price'])}${p['cost'] != null ? ' · التكلفة ${moneyShort(p['cost'])}' : ''}${added ? ' · مضاف' : ''}',
+                          style: TextStyle(fontSize: 12, color: !ext && n(p['stock']) <= 0 ? Brand.red : null),
                         ),
-                        trailing: Checkbox(value: on, onChanged: added ? null : (_) => _flip(p)),
-                        onTap: added ? null : () => _flip(p),
+                        trailing: Checkbox(value: on, onChanged: _locked(p) ? null : (_) => _flip(p)),
+                        onTap: _locked(p) ? null : () => _flip(p),
                       );
                     },
                   ),
