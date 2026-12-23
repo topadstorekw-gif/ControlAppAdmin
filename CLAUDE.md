@@ -14,7 +14,7 @@
   نبّهه واشرح السبب والأثر بكلام بسيط قبل التنفيذ، ونفّذ فقط بعد موافقته.
 - لا تحذف ميزات أو إصلاحات سابقة، ولا تُرجع شيئاً من قائمة «محذوف بطلب المالك».
 - الأمان: لا كلمات مرور ولا مفاتيح سرية ولا .env في git، لا خدمات خارجية، ولا تذكر بريد/بيانات المالك في أي خدمة خارجية.
-- IPA فقط عند الطلب، و**نسخة واحدة فقط (22 ديسمبر):** تشغيل واحد لـ `gh workflow run ios.yml -R <الريبو> --ref main -f runner=macos-15-intel`، بدون 3 أجهزة وبدون إعادة تلقائية.
+- IPA فقط عند الطلب، و**نسخة واحدة فقط (22 ديسمبر):** تشغيل واحد لـ `gh workflow run ios.yml -R <الريبو> --ref main -f runner=macos-26-intel` (الأسرع حالياً؛ macos-15-intel ما كان يلقى جهاز 22 ديسمبر)، بدون 3 أجهزة وبدون إعادة تلقائية.
   إذا فشل: توقف وأخبر المالك. الملف من releases (`TopadAdmin-unsigned.ipa`). ملف zip فقط عند الطلب.
 - **TestFlight (21 ديسمبر):** كل تشغيل لـ ios.yml يرفع أيضاً إلى TestFlight (خطوة «TestFlight (automatic signing)»، continue-on-error) إذا وُجدت Secrets:
   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (نص ملف .p8، مفتاح App Store Connect API بصلاحية Admin و Full Access) و `APPLE_TEAM_ID`. بدون ماك وبدون شهادة:
@@ -225,3 +225,4 @@ message (يدعم {from} و{to}), countries:["KW"] (فارغة = الكل), show
   source_at, ip, ip_country, ip_blocked, device (نص عربي جاهز)، device_type, model, in_app, bot, app{version,model,os_version}, lang, ua, other_orders_same_ip,
   visits{count,first_at,pages,minutes,visitor}}. للموظف (staff) فقط platform/platform_label/channel/channel_label. أي حقل قد يكون null للطلبات القديمة.
 - مقترح: بطاقة «مصدر الطلب وجهاز العميل» في صفحة الطلب + شارة القناة في قائمة الطلبات + فلتر المصدر.
+- **مصفوفات PHP بمفاتيح 0..n أو الفارغة تصل List وليست Map** ← لا تستخدم `as Map` مباشرة (كانت سبب الصفحة البيضا في «الصفحات والفوتر»: `columns`؛ الحل `footerColumns`). حفظ الفوتر من التطبيق يرسل المعروض في الشاشة فقط: إرسال `style` بدون `devices` يغيّر شكل الفوتر على كل الأجهزة.

@@ -8,6 +8,13 @@ import '../../core/nav.dart';
 import '../../core/session.dart';
 import '../../widgets/common.dart';
 
+/// أماكن الفوتر: الخادم يرجعها قائمة [«لا تظهر»، «العمود الأول»…] (مفاتيح PHP ‏0..3 تصير List في JSON) أو {"0": …} ← {'0': …}
+Map<String, String> footerColumns(dynamic v) => switch (v) {
+  List() => {for (final (i, e) in v.indexed) '$i': '$e'},
+  Map() => {for (final e in v.entries) '${e.key}': '${e.value}'},
+  _ => {},
+};
+
 /// الصفحات والفوتر والبنر الرئيسي: إظهار الصفحات ومكانها في الفوتر، إعدادات الفوتر (ومنها «تتبع طلبك»)، ونصوص البنر.
 /// محتوى الصفحات وصورة البنر تُعدّل من لوحة الويب.
 class PagesScreen extends StatefulWidget {
@@ -88,7 +95,7 @@ class _PagesScreenState extends State<PagesScreen> with Loader {
       appBar: AppBar(title: Text(context.tr('pages_footer'))),
       body: body((d) {
         final pages = ((d['pages'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-        final cols = Map<String, dynamic>.from((d['columns'] ?? {}) as Map);
+        final cols = footerColumns(d['columns']);
         final base = apiOf(context).baseUrl;
         return ListView(
           padding: const EdgeInsets.only(top: 4, bottom: 40),
@@ -100,7 +107,7 @@ class _PagesScreenState extends State<PagesScreen> with Loader {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   sw(hero, 'enabled', ar ? 'إظهار البنر في الرئيسية' : 'Show on home page'),
-                  tf(h, 'title', ar ? 'العنوان' : 'Title'),
+                  tf(h, 'title', ar ? 'العنوان' : 'Title', lines: 2),
                   tf(h, 'text', ar ? 'النص' : 'Text', lines: 2),
                   Row(
                     children: [
@@ -138,8 +145,9 @@ class _PagesScreenState extends State<PagesScreen> with Loader {
                       key: const Key('save_footer'),
                       label: context.tr('save'),
                       icon: Icons.check_rounded,
+                      // المعروض هنا فقط: إرسال style بدون devices يغيّر شكل الفوتر على كل الأجهزة، والخادم يُبقي ما لم يُرسل
                       onPressed: () => _save('admin/footer', {
-                        ...footer,
+                        for (final k in ['show_track', 'show_quick', 'show_payments']) k: footer[k] == true,
                         for (final k in [...footerTexts, ...socials]) k: f[k]!.text.trim(),
                       }),
                     ),
