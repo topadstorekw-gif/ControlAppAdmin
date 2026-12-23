@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'catalog/brands_screen.dart';
 import 'catalog/categories_screen.dart';
+import 'catalog/fit_devices_screen.dart';
 import 'catalog/pages_screen.dart';
 import 'catalog/product_images.dart';
 import 'catalog/slider_screen.dart';
@@ -150,6 +151,7 @@ class MoreScreen extends StatelessWidget {
           group(l.t('catalog'), [
             tile(Icons.category_rounded, 'categories', const CategoriesScreen(), color: Brand.green),
             tile(Icons.workspace_premium_rounded, 'brands', const BrandsScreen(), color: Brand.amber),
+            tile(Icons.phone_iphone_rounded, 'fit_devices', const FitDevicesScreen(), color: Brand.blue),
             tile(Icons.photo_library_rounded, 'media_library', const MediaLibraryScreen(), color: Brand.sun),
             tile(Icons.view_carousel_rounded, 'home_slider', const SliderScreen(), color: Brand.teal),
             tile(Icons.web_rounded, 'pages_footer', const PagesScreen(), color: Brand.slate),

@@ -180,6 +180,7 @@ class L10n {
     'seo': ['SEO وتسوق جوجل', 'SEO & Google Shopping'],
     'categories': ['الأقسام', 'Categories'],
     'brands': ['العلامات التجارية', 'Brands'],
+    'fit_devices': ['أنواع الأجهزة', 'Device types'],
     'pages_footer': ['الصفحات والفوتر', 'Pages & footer'],
     'pos': ['نقطة البيع', 'Point of sale'],
     'pos_shop': ['المحل', 'Shop'],

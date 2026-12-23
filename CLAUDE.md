@@ -176,6 +176,10 @@
 - **شعار العلامة وصورة القسم (22 ديسمبر، طلب المالك):** `SingleImageField` (`single_image`، في product_images.dart) أعلى نموذج الإضافة/التعديل في brands_screen و categories_screen: تصوير / صور الجوال
   (← مجلد ← رفع) / مكتبة الصور / حذف. يُرسل مع POST admin/brands|categories[/{id}]: `media_id` للصورة الجديدة، أو `remove_image: true` للحذف، ولا شيء إذا لم تُلمس. زر الحفظ معطّل أثناء الرفع.
   اختبارات: `test/catalog_image_test.dart`.
+- **أنواع الأجهزة «شنو جهازك؟» (23 ديسمبر، طلب المالك):** `catalog/fit_devices_screen.dart` (المزيد ← أنواع الأجهزة، مثل العلامات): GET/POST admin/fit-devices، POST /{id} (+ `remove_image`)،
+  PATCH /{id}/active، POST /{id}/move {dir}، DELETE /{id} (المنتجات تبقى وتفقد الجهاز فقط). 404 = المتجر أقدم ← رسالة «حدّث المتجر».
+  محرر المنتج: «يناسب أي جهاز؟» (`pe_device_<id>`) بطلب مستقل عن الأقسام والعلامات. `device_ids` تُرسل فقط إذا الحقل ظاهر **وتغيّر الاختيار**: بدونها الخادم يُبقي المحفوظ، و`[]` تمسحه.
+  منتج محفوظ بدون مفتاح `device_ids` (خادم أقدم) ← الحقل مخفي. اختبارات: `test/fit_devices_test.dart`.
 - **ميزات لوحة الويب الناقصة (22 ديسمبر، طلب المالك 1–5 و7 و9؛ اختبارات `test/store_gaps_test.dart`):**
   - `returns_screen.dart` الإرجاع والاستبدال (مربع `ss_returns` + المزيد): GET admin/returns?status، PUT returns/{id} {status, admin_note, notify}، PUT returns-settings (مالك/مدير).
     الخادم **لا** يرجّع المخزون ولا المبلغ مع الحالة ← تنبيه `rt_warn`.

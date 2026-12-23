@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -1057,6 +1058,17 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   final f = <String, TextEditingController>{};
   List<Map<String, dynamic>> categories = [];
   List<Map<String, dynamic>> brands = [];
+
+  /// «يناسب أي جهاز؟»: تبقى فارغة (والحقل مخفي) إذا لم تُحمّل أو الخادم لا يدعمها
+  List<Map<String, dynamic>> devices = [];
+  late final Set<int> savedDevices = _ids(p['device_ids']);
+  late final Set<int> pickedDevices = {...savedDevices};
+
+  static Set<int> _ids(dynamic v) => v is List ? v.whereType<num>().map((e) => e.toInt()).toSet() : {};
+
+  /// منتج محفوظ بدون device_ids = خادم أقدم: لا نعرف أجهزته فلا نعرض الحقل ولا نرسله
+  bool get showDevices => devices.isNotEmpty && (widget.product == null || p['device_ids'] is List);
+
   String? error;
   bool seesCost = false;
 
@@ -1111,6 +1123,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     c('price').addListener(() => setState(() {}));
     c('sale_price').addListener(() => setState(() {}));
     _loadLists();
+    _loadDevices();
     if (widget.product == null) _checkServer();
   }
 
@@ -1125,6 +1138,17 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       });
     } on ApiException {
       //
+    }
+  }
+
+  /// طلب مستقل: خادم أقدم (404) أو أي خطأ هنا لا يؤثر على الأقسام والعلامات
+  Future<void> _loadDevices() async {
+    try {
+      final r = await apiOf(context).get('admin/fit-devices');
+      final list = ((r['devices'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).where((d) => d['id'] is int).toList();
+      if (mounted) setState(() => devices = list);
+    } catch (_) {
+      // بدون الحقل
     }
   }
 
@@ -1284,6 +1308,14 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     }
     body['images'] = ((p['images'] ?? []) as List).map((i) => {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt']}).toList();
     if (stockSeen != null) body['stock_seen'] = stockSeen;
+    // الأجهزة: تُرسل فقط إذا الحقل ظاهر وغيّرها المستخدم (بدونها الخادم يُبقي المحفوظ، و[] تمسحها). جهاز انحذف من المتجر لا يُرسل
+    body.remove('device_ids');
+    if (showDevices && !setEquals(pickedDevices, savedDevices)) {
+      body['device_ids'] = [
+        for (final d in devices)
+          if (pickedDevices.contains(d['id'])) d['id'],
+      ];
+    }
     try {
       final r = widget.product == null ? await api.post('admin/products', body) : await api.post('admin/products/${p['id']}', body);
       toast(r['message']?.toString() ?? '');
@@ -1301,6 +1333,19 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       }
       if (mounted) setState(() => error = e.message);
     }
+  }
+
+  Widget _deviceChip(Map<String, dynamic> d, bool ar) {
+    final id = d['id'] as int;
+    final image = (d['image_thumb'] ?? d['image'] ?? '').toString();
+    final en = (d['name_en'] ?? '').toString();
+    return FilterChip(
+      key: Key('pe_device_$id'),
+      avatar: image.isEmpty ? const Icon(Icons.phone_iphone_rounded, size: 18) : NetImage(image, size: 24, radius: 6),
+      label: Text('${!ar && en.isNotEmpty ? en : d['name']}${d['is_active'] == false ? (ar ? ' · مخفي' : ' · hidden') : ''}'),
+      selected: pickedDevices.contains(id),
+      onSelected: (v) => setState(() => v ? pickedDevices.add(id) : pickedDevices.remove(id)),
+    );
   }
 
   @override
@@ -1512,6 +1557,12 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                           ),
                       ],
                     ),
+                    if (showDevices) ...[
+                      const SizedBox(height: 14),
+                      Text(ar ? 'يناسب أي جهاز؟' : 'Fits which devices?', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 6, runSpacing: 6, children: [for (final d in devices) _deviceChip(d, ar)]),
+                    ],
                   ],
                 ),
               ),
