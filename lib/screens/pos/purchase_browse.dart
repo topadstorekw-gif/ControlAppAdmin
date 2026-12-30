@@ -217,7 +217,7 @@ class _PurchaseProductPickerState extends State<PurchaseProductPicker> {
                         key: Key('pb_${p['variant_id']}'),
                         enabled: !_locked(p),
                         leading: NetImage(p['image']?.toString(), size: 46),
-                        title: Text(_name(p), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        title: Text(_name(p), maxLines: (p['variant'] ?? '').toString().isEmpty ? 2 : null, overflow: (p['variant'] ?? '').toString().isEmpty ? TextOverflow.ellipsis : null),
                         subtitle: Text(
                           ext
                               ? 'منتج خارجي — لا يدخل المشتريات'

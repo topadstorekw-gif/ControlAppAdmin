@@ -17,6 +17,7 @@ import 'pos/reports_screen.dart';
 import 'pos/scan_screen.dart';
 import 'product_extras.dart';
 import 'product_grid_screen.dart';
+import 'product_options.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key, this.initialStock = ''});
@@ -530,6 +531,13 @@ class _ProductTile extends StatelessWidget {
                       children: [
                         if (ext) ExternalChip(key: Key('ext_${p['id']}')),
                         StatusChip(stockStatus, label: ext ? availableLabel(stock > 0, ar) : '${context.tr('stock')}: $stock', dense: true),
+                        if (p['has_options'] == true)
+                          StatusChip(
+                            (p['option_out'] as num? ?? 0) > 0 ? 'pending' : 'processing',
+                            key: Key('opts_${p['id']}'),
+                            label: '${p['option_count']} ${ar ? 'خيارات' : 'options'}${(p['option_out'] as num? ?? 0) > 0 ? ' · ${p['option_out']} ${ar ? 'نافد' : 'out'}' : ''}',
+                            dense: true,
+                          ),
                         if (p['is_visible'] != true) StatusChip('refunded', label: context.tr('hidden'), dense: true),
                         if ((p['sku'] ?? '').toString().isNotEmpty) Text(p['sku'].toString(), style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
                       ],
@@ -543,10 +551,15 @@ class _ProductTile extends StatelessWidget {
                   tooltip: context.l.isAr ? 'تحرير سريع' : 'Quick edit',
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () async {
+                    // له خيارات: السعر والكمية لكل خيار من المحرر الكامل
+                    if (p['has_options'] == true) {
+                      if (await openProductEditor(context, p['id']) != null) onChanged();
+                      return;
+                    }
                     if (await showQuickEdit(context, p)) onChanged();
                   },
                 ),
-              if (canEdit && !ext && selected == null)
+              if (canEdit && !ext && selected == null && p['has_options'] != true)
                 IconButton(
                   tooltip: context.tr('add_stock'),
                   icon: const Icon(Icons.add_box_outlined),
@@ -857,8 +870,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
             IconButton(
               icon: const Icon(Icons.edit_outlined),
               onPressed: () async {
-                final r = await push<Map<String, dynamic>>(context, ProductEditScreen(product: data));
-                if (r != null) setState(() => data = r);
+                final r = await openProductEditor(context, widget.productId);
+                if (r != null && mounted) setState(() => data = r);
               },
             ),
           if (data != null)
@@ -942,7 +955,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
                 ],
               ),
             ),
-            if (isExternal(p))
+            if (p['option_set'] is Map) ProductOptionsSummary(product: p),
+            // له خيارات: التوفر والكمية لكل خيار من التعديل
+            if (isExternal(p) && p['option_set'] is Map)
+              const SizedBox.shrink()
+            else if (isExternal(p))
               SectionCard(
                 title: ar ? 'منتج خارجي' : 'External product',
                 icon: Icons.storefront_rounded,
@@ -978,7 +995,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
                         ],
                       ),
                     ),
-                    if (s.can('stock_edit'))
+                    if (s.can('stock_edit') && p['option_set'] is! Map)
                       FilledButton.icon(
                         key: const Key('open_stock'),
                         onPressed: () async {
@@ -1015,7 +1032,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
               ),
             ),
             // options يرجع فقط إذا نقطة البيع مفعّلة
-            if (p['options'] != null && s.can('products_edit')) ProductOptionsCard(product: p, onReturn: reload),
+            if (p['options'] != null && p['option_set'] is! Map && s.can('products_edit')) ProductOptionsCard(product: p, onReturn: reload),
             if ((p['short_description'] ?? '').toString().isNotEmpty) SectionCard(title: context.tr('short_desc'), child: Text(p['short_description'].toString())),
             if (((p['highlights'] ?? []) as List).isNotEmpty)
               SectionCard(
@@ -1040,6 +1057,24 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> with Loader {
       }),
     );
   }
+}
+
+/// المحرر الكامل ببيانات المنتج الحالية من الخادم (لا نسخة قديمة من الشاشة: قد تمسح خيارات أُضيفت من الويب). null = لم يُحفظ
+Future<Map<String, dynamic>?> openProductEditor(BuildContext context, dynamic id) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  // يمنع ضغطة ثانية أثناء التحميل
+  final wait = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(canPop: false, child: Center(child: CircularProgressIndicator())),
+  );
+  nav.push(wait);
+  final r = await run(apiOf(context).get('admin/products/$id'), toastOk: false);
+  // إشعار فتح صفحة ثانية أثناء التحميل: نشيل التحميل فقط ولا نفتح المحرر فوقها
+  final top = wait.isCurrent;
+  if (wait.isActive) nav.removeRoute(wait);
+  if (r?['product'] is! Map || !top || !context.mounted) return null;
+  return push<Map<String, dynamic>>(context, ProductEditScreen(product: Map<String, dynamic>.from(r!['product'] as Map)));
 }
 
 /// إضافة وتعديل المنتج: يرسل كل بيانات المنتج كما يطلبها الخادم (الحقول غير المعروضة تبقى كما هي)
@@ -1087,6 +1122,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// هل يدعم الخادم «منتج خارجي»؟ (منتج محفوظ: الحقل موجود، منتج جديد: external من قائمة المنتجات)
   bool extReady = false;
 
+  /// «خيارات المنتج» (اللون، الرام…): لكل خيار سعره وكميته
+  final options = ProductOptions();
+
   TextEditingController c(String k) => f.putIfAbsent(k, () => TextEditingController(text: p[k] == null ? '' : '${p[k]}'));
 
   @override
@@ -1119,6 +1157,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     // تكلفة الشراء: للمالك والمدير فقط (الخادم يخفيها عن الموظف)
     final role = context.read<Session>().role;
     seesCost = p['sees_cost'] == true || role == 'owner' || role == 'manager';
+    options
+      ..load(widget.product, external: wasExt, cost: seesCost)
+      ..onAvailable = (() => extOn = true)
+      ..addListener(_optionsChanged);
     if (seesCost) c('cost').addListener(() => setState(() {}));
     c('price').addListener(() => setState(() {}));
     c('sale_price').addListener(() => setState(() {}));
@@ -1126,6 +1168,18 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     _loadDevices();
     if (widget.product == null) _checkServer();
   }
+
+  void _optionsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    options.dispose();
+    super.dispose();
+  }
+
+  List<Map<String, dynamic>> get _images => ((p['images'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
 
   Future<void> _loadLists() async {
     try {
@@ -1160,6 +1214,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       setState(() {
         extReady = r['external'] == true;
         posReady = r['pos'] == true;
+        options.ready = r['option_sets'] == true;
         if (posReady) c('barcode');
       });
     } on ApiException {
@@ -1251,7 +1306,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
               maxLength: 150,
               decoration: const InputDecoration(labelText: 'ملاحظة الحجز (تظهر للعميل)', hintText: 'مثال: يوصل خلال أسبوعين'),
             ),
-          if (widget.product == null) const Text('المقاسات والألوان: احفظ المنتج أول، وبعدها تلقاها في صفحته.', style: TextStyle(fontSize: 12.5)),
+          if (widget.product == null && !options.ready) const Text('المقاسات والألوان: احفظ المنتج أول، وبعدها تلقاها في صفحته.', style: TextStyle(fontSize: 12.5)),
         ],
       ),
     );
@@ -1261,18 +1316,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     p['is_external'] = on;
     // رجع عادياً: 9999 ليست كمية حقيقية ← الخانة فارغة حتى يكتب الكمية
     f['stock_qty']!.text = on || wasExt ? '' : '${p['stock_qty'] ?? 0}';
+    options.setExternal(on);
   });
 
   /// تحويل منتج محفوظ بين عادي وخارجي يغيّر رأس المال والمخزون والأرباح ← تأكيد قبل الحفظ
   Future<bool> _confirmExternal(ApiClient api) async {
     final ext = isExternal(p);
     if (widget.product == null || ext == wasExt) return true;
-    final many = ((p['options'] as num?) ?? 0) > 0;
+    final opt = options.active;
+    final many = !opt && ((p['options'] as num?) ?? 0) > 0;
     if (!ext) {
       return confirm(
         context,
         'تحويل «${p['name_ar']}» إلى منتج عادي؟\n\n'
-        '• كميته تصير ${f['stock_qty']!.text.trim()} وتدخل المخزون ورأس المال.\n'
+        '• كميته تصير ${opt ? options.total : f['stock_qty']!.text.trim()} وتدخل المخزون ورأس المال.\n'
         '${many ? '• باقي خياراته (المقاسات/الألوان) تبدأ من صفر.\n' : ''}'
         '• مبيعاته الجديدة تنحسب في المبيعات والأرباح، والقديمة ما تتغير.',
         ok: 'تحويل وحفظ',
@@ -1283,7 +1340,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     return confirm(
       context,
       'تحويل «${p['name_ar']}» إلى منتج خارجي؟\n\n'
-      '• كميته الحالية ($now)${many ? ' وكميات كل خياراته' : ''} تطلع من المخزون ورأس المال.\n'
+      '• كميته الحالية ($now)${many || opt ? ' وكميات كل خياراته' : ''} تطلع من المخزون ورأس المال.\n'
       '• مبيعاته الجديدة ما تنحسب في المبيعات والأرباح، والقديمة ما تتغير.\n'
       '• لو رجّعته عادي بعدين، لازم تكتب كميته من جديد.',
       ok: 'تحويل وحفظ',
@@ -1293,9 +1350,18 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    final bad = options.check();
+    if (bad != null) {
+      options.fail(bad);
+      return toast(bad, error: true);
+    }
     final api = apiOf(context);
     if (!await _confirmExternal(api) || !mounted) return;
-    final body = Map<String, dynamic>.from(p)..remove('updated_at');
+    final body = Map<String, dynamic>.from(p)
+      ..remove('updated_at')
+      ..remove('option_set')
+      ..remove('option_grid')
+      ..remove('option_left');
     for (final e in f.entries) {
       body[e.key] = e.value.text.trim();
     }
@@ -1305,8 +1371,15 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     if (isExternal(p)) {
       body.remove('cost');
       body['stock_qty'] = externalQty(extOn, stockSeen);
+    } else if (options.active) {
+      body['stock_qty'] = options.total;
     }
-    body['images'] = ((p['images'] ?? []) as List).map((i) => {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt']}).toList();
+    // منتج عادي بقي عادياً (أو خادم بدون الخيارات): لا يُرسل option_set ← الخادم يُبقي ما عنده
+    final sendOpts = options.active || (options.ready && options.wasOn);
+    if (sendOpts) body['option_set'] = options.body();
+    body['images'] = [
+      for (final i in _images) {'url': i['url'], 'media_id': i['media_id'], 'alt': i['alt'], if (sendOpts) 'v': options.active ? i['v'] : null},
+    ];
     if (stockSeen != null) body['stock_seen'] = stockSeen;
     // الأجهزة: تُرسل فقط إذا الحقل ظاهر وغيّرها المستخدم (بدونها الخادم يُبقي المحفوظ، و[] تمسحها). جهاز انحذف من المتجر لا يُرسل
     body.remove('device_ids');
@@ -1321,6 +1394,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       toast(r['message']?.toString() ?? '');
       if (mounted) Navigator.pop(context, Map<String, dynamic>.from(r['product'] as Map));
     } on ApiException catch (e) {
+      // كمية خيار تغيّرت بعد فتح المنتج: الرقم الحالي في خانته
+      if (e.code == 'option_stock_changed') {
+        options.stockChanged('${e.data['key']}', (e.data['stock'] as num?)?.toInt() ?? 0);
+        options.fail(e.message);
+      }
       // المخزون تغيّر (بيع/طلب) بعد فتح المنتج: نحدّث خانة الكمية بالرقم الحالي، ويراجعها ثم يحفظ
       if (e.code == 'stock_changed') {
         final now = await currentStock(api, p['id']) ?? stockFromMessage(e.message);
@@ -1394,7 +1472,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                   ),
                 ),
               ProductImagesEditor(
-                images: ((p['images'] ?? []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+                images: _images,
+                max: productImagesMax(options: options.ready),
+                tagOf: options.labelOf,
                 altOf: () => c('name_ar').text.trim(),
                 onChanged: (l) => setState(() => p['images'] = l),
               ),
@@ -1487,13 +1567,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     if (isExternal(p))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: ExternalSwitch(key: const Key('pe_ext_on'), value: extOn, onChanged: (v) => setState(() => extOn = v)),
+                        child: ExternalSwitch(
+                          key: const Key('pe_ext_on'),
+                          value: extOn,
+                          onChanged: (v) => setState(() {
+                            extOn = v;
+                            if (v) options.allOn();
+                          }),
+                        ),
                       )
                     else
                       Row(
                         children: [
-                          Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)),
-                          const SizedBox(width: 10),
+                          // له خيارات: الكمية لكل خيار من بطاقة «خيارات المنتج»
+                          if (!options.active) ...[Expanded(child: field('stock_qty', context.tr('stock'), req: true, kb: TextInputType.number)), const SizedBox(width: 10)],
                           Expanded(child: field('low_stock_threshold', context.tr('low_threshold'), kb: TextInputType.number)),
                         ],
                       ),
@@ -1521,6 +1608,16 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     ),
                   ],
                 ),
+              ),
+              ProductOptionsEditor(
+                options: options,
+                images: () => _images,
+                onImages: (l) {
+                  if (mounted) setState(() => p['images'] = l);
+                },
+                basePrice: () => f['sale_price']!.text.trim().isNotEmpty ? f['sale_price']!.text.trim() : f['price']!.text.trim(),
+                baseCost: () => f['cost']?.text.trim() ?? '',
+                altOf: () => c('name_ar').text.trim(),
               ),
               _salesSection(),
               SectionCard(

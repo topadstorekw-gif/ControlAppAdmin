@@ -255,7 +255,7 @@ class _CashiersScreenState extends State<CashiersScreen> with Loader {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Field(name, 'الاسم'),
-          Field(pin, u == null ? 'الرمز (4–6 أرقام)' : 'رمز جديد (اتركه فارغاً للإبقاء)', number: true),
+          Field(pin, '${u == null ? 'الرمز' : 'رمز جديد'} (${role == 'cashier' ? '4–6 أرقام' : '6 أرقام'}${u == null ? '' : '، فارغ = بدون تغيير'})', number: true),
           for (final r in roles.entries)
             ListTile(
               contentPadding: EdgeInsets.zero,

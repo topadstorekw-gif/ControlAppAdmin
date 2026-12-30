@@ -6,13 +6,15 @@ import '../../core/session.dart';
 import '../../widgets/common.dart';
 
 /// الخادم يطلب بيانات المتجر وحسابات العملاء مع كل حفظ للإعدادات
-Future<Map<String, dynamic>?> saveSettings(BuildContext context, Map<String, dynamic> current, Map<String, dynamic> changes) => run(
-  apiOf(context).put('admin/settings', {
+Future<Map<String, dynamic>?> saveSettings(BuildContext context, Map<String, dynamic> current, Map<String, dynamic> changes) => runOwner(
+  context,
+  (extra) => apiOf(context).put('admin/settings', {
     'store': {
       for (final k in ['name_ar', 'name_en', 'email', 'phone']) k: current['store']?[k],
     },
     'customer_accounts': current['customer_accounts'],
     ...changes,
+    ...extra,
   }),
 );
 

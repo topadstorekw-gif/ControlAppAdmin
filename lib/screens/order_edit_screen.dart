@@ -79,6 +79,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
           'product_id': p['product_id'],
           'variant_id': p['variant_id'],
           'name': p['name'],
+          'variant': p['variant'],
           'price': p['price'],
           'qty': 1,
           'image': p['image'],
@@ -312,6 +313,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(i['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                if ((i['variant'] ?? '').toString().isNotEmpty) Text('${i['variant']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
                 if (isExternal(i)) const Padding(padding: EdgeInsets.symmetric(vertical: 3), child: ExternalChip()),
                 InkWell(
                   onTap: () async {
@@ -387,7 +389,11 @@ class _ProductPickerState extends State<_ProductPicker> {
                     for (final p in list)
                       ListTile(
                         leading: NetImage(p['image']?.toString(), size: 44),
-                        title: Text(p['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        title: Text(
+                          [p['name'], p['variant']].where((e) => e != null && e.toString().isNotEmpty).join(' — '),
+                          maxLines: (p['variant'] ?? '').toString().isEmpty ? 2 : null,
+                          overflow: (p['variant'] ?? '').toString().isEmpty ? TextOverflow.ellipsis : null,
+                        ),
                         subtitle: Text(
                           '${p['sku'] ?? ''} · ${isExternal(p) ? '${context.l.isAr ? 'منتج خارجي' : 'External'} · ${availableLabel(((p['stock'] as num?) ?? 0) > 0, context.l.isAr)}' : '${context.tr('stock')}: ${p['stock']}'}',
                         ),

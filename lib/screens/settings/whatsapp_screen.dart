@@ -88,7 +88,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> with Loader {
   };
 
   Future<void> _save() async {
-    final r = await run(apiOf(context).put('admin/notifications', _payload()));
+    final r = await runOwner(context, (extra) => apiOf(context).put('admin/notifications', {..._payload(), ...extra}));
     if (r != null && mounted) {
       setState(() => _fill(r));
     }
@@ -113,7 +113,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> with Loader {
   }
 
   Future<void> _evoConnect() async {
-    final r = await run(apiOf(context).post('admin/notifications/evolution/connect', {}), toastOk: false);
+    final r = await runOwner(context, (extra) => apiOf(context).post('admin/notifications/evolution/connect', extra), toastOk: false);
     if (r == null || !mounted) return;
     setState(() {
       evoState = r['state']?.toString();
@@ -139,7 +139,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> with Loader {
     final ar = context.l.isAr;
     if (!await confirm(context, ar ? 'فصل رقم واتساب عن المتجر؟ لن تُرسل الرسائل حتى تربطه من جديد.' : 'Disconnect WhatsApp number?', danger: true)) return;
     if (!mounted) return;
-    final r = await run(apiOf(context).post('admin/notifications/evolution/logout', {}));
+    final r = await runOwner(context, (extra) => apiOf(context).post('admin/notifications/evolution/logout', extra));
     if (r != null && mounted) setState(() => evoState = r['state']?.toString() ?? 'close');
   }
 

@@ -247,6 +247,63 @@ Future<String?> promptText(BuildContext context, String title, {String initial =
   );
 }
 
+/// تعديل يحتاج كلمة مرور المالك (ربط البريد وواتساب): الخادم يرد password_required ← نسألها ونعيد الطلب معها (current_password).
+/// null = ألغى المستخدم أو خطأ (ظهرت رسالته)
+Future<Map<String, dynamic>?> runOwner(BuildContext context, Future<Map<String, dynamic>> Function(Map<String, dynamic> extra) send, {bool toastOk = true}) async {
+  var extra = const <String, dynamic>{};
+  while (true) {
+    try {
+      final r = await send(extra);
+      if (toastOk) toast(r['message']?.toString() ?? '');
+      return r;
+    } on ApiException catch (e) {
+      if ((e.code != 'password_required' && e.code != 'password_wrong') || !context.mounted) {
+        toast(e.message, error: true);
+        return null;
+      }
+      var pass = await _askOwnerPass(context, e.code == 'password_wrong' ? e.message : null);
+      while (pass != null && pass.isEmpty) {
+        if (!context.mounted) return null;
+        pass = await _askOwnerPass(context, context.l.isAr ? 'اكتب كلمة المرور.' : 'Enter the password.');
+      }
+      if (pass == null) return null;
+      extra = {'current_password': pass};
+    }
+  }
+}
+
+Future<String?> _askOwnerPass(BuildContext context, String? error) {
+  final ctl = TextEditingController();
+  final ar = context.l.isAr;
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      scrollable: true,
+      title: Text(ar ? 'كلمة مرور المالك' : 'Owner password'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(ar ? 'لحماية متجرك: اكتب كلمة مرورك في لوحة التحكم لتأكيد التغيير.' : 'Enter your dashboard password to confirm.'),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('owner_pass'),
+            controller: ctl,
+            autofocus: true,
+            obscureText: true,
+            decoration: InputDecoration(labelText: ar ? 'كلمة المرور' : 'Password', errorText: error),
+            onSubmitted: (v) => Navigator.pop(c, v),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: Text(c.tr('cancel'))),
+        FilledButton(key: const Key('owner_pass_ok'), onPressed: () => Navigator.pop(c, ctl.text), child: Text(c.tr('confirm'))),
+      ],
+    ),
+  );
+}
+
 /// عنصر قائمة صلاحية: يظهر رسالة عند عدم وجود صلاحية
 class NoAccess extends StatelessWidget {
   const NoAccess({super.key});

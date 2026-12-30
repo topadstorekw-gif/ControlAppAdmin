@@ -470,6 +470,7 @@ class _ProductCard extends StatelessWidget {
     final out = !service && stock <= 0;
     final ext = isExternal(p);
     final low = !service && !ext && !out && stock <= n(p['low_stock']).toInt();
+    final hasVariant = (p['variant'] ?? '').toString().isNotEmpty;
     final cs = Theme.of(context).colorScheme;
     return Pressable(
       onTap: onTap,
@@ -514,11 +515,21 @@ class _ProductCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    [p['name'], p['variant']].where((e) => e != null && e.toString().isNotEmpty).join(' — '),
-                    maxLines: 2,
+                    '${p['name']}',
+                    maxLines: hasVariant ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, height: 1.25),
                   ),
+                  // اللون/السعة: سطر وحده بدون قص حتى لا يُختار غيره
+                  if (hasVariant)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${p['variant']}',
+                        maxLines: 1,
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.25, color: Theme.of(context).colorScheme.primary),
+                      ),
+                    ),
                   const SizedBox(height: 3),
                   Row(
                     children: [
@@ -818,8 +829,8 @@ class _LineTile extends StatelessWidget {
                   children: [
                     Text(
                       l.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: (l.product['variant'] ?? '').toString().isEmpty ? 2 : null,
+                      overflow: (l.product['variant'] ?? '').toString().isEmpty ? TextOverflow.ellipsis : null,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     Text(

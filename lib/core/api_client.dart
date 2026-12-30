@@ -7,12 +7,15 @@ import 'package:http/http.dart' as http;
 
 /// خطأ من الخادم برسالة جاهزة للعرض (الخادم يرجع الرسائل بالعربي)
 class ApiException implements Exception {
-  ApiException(this.message, {this.status = 0, this.code, this.fields});
+  ApiException(this.message, {this.status = 0, this.code, this.fields, this.data = const {}});
 
   final String message;
   final int status;
   final String? code;
   final Map<String, dynamic>? fields;
+
+  /// كل ما في error من الخادم (مثل key و stock مع option_stock_changed)
+  final Map<String, dynamic> data;
 
   bool get isAuth => status == 401;
   bool get isForbidden => status == 403;
@@ -170,6 +173,7 @@ class ApiClient {
       status: res.statusCode,
       code: err is Map ? err['code']?.toString() : null,
       fields: err is Map && err['fields'] is Map ? Map<String, dynamic>.from(err['fields'] as Map) : null,
+      data: err is Map ? Map<String, dynamic>.from(err) : const {},
     );
     if (res.statusCode == 401 && token != null && !path.startsWith('auth/')) onUnauthorized?.call();
     throw ex;

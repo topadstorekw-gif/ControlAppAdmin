@@ -230,9 +230,38 @@ class _SingleImageFieldState extends State<SingleImageField> {
 
 // ===================== صور المنتج =====================
 
-/// صور المنتج في الإضافة/التعديل. الشكل المحفوظ مثل الخادم: [{url, media_id, alt, thumb?}] — الأولى هي الرئيسية (حد 20).
+/// أكثر عدد صور للمنتج: الخادم الذي يدعم «خيارات المنتج» يقبل 40
+int productImagesMax({required bool options}) => options ? 40 : 20;
+
+/// اسم الخيار (اللون) فوق صورته
+class OptionTag extends StatelessWidget {
+  const OptionTag(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 80),
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(color: Brand.navy.withValues(alpha: .85), borderRadius: BorderRadius.circular(6)),
+    child: Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white),
+    ),
+  );
+}
+
+/// صور المنتج في الإضافة/التعديل. الشكل المحفوظ مثل الخادم: [{url, media_id, alt, thumb?, v?}] — الأولى هي الرئيسية (حد 20، أو 40 مع الخيارات).
+/// v = رقم الخيار (اللون) صاحب الصورة.
 class ProductImagesEditor extends StatefulWidget {
-  const ProductImagesEditor({super.key, required this.images, required this.onChanged, this.altOf});
+  const ProductImagesEditor({super.key, required this.images, required this.onChanged, this.altOf, this.max = 20, this.tagOf});
+
+  final int max;
+
+  /// اسم الخيار صاحب الصورة، أو ''
+  final String Function(dynamic v)? tagOf;
 
   final List<Map<String, dynamic>> images;
   final ValueChanged<List<Map<String, dynamic>>> onChanged;
@@ -251,8 +280,8 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
 
   Future<void> _add() async {
     final alt = widget.altOf?.call() ?? '';
-    if (images.length >= 20) {
-      toast('الحد الأقصى 20 صورة للمنتج.', error: true);
+    if (images.length >= widget.max) {
+      toast('الحد الأقصى ${widget.max} صورة للمنتج.', error: true);
       return;
     }
     final source = await chooseImageSource(context, cameraLabel: 'تصوير المنتج');
@@ -260,7 +289,7 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
     final got = await obtainMedia(
       context,
       source,
-      max: 20 - images.length,
+      max: widget.max - images.length,
       alt: alt,
       onStart: (n) => setState(() {
         uploading = n;
@@ -278,7 +307,7 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
         ...images,
         for (final m in got)
           if (!have.contains(m['id'])) {'url': m['url'], 'thumb': m['thumb'], 'media_id': m['id'], 'alt': m['alt'] ?? alt},
-      ].take(20).toList(),
+      ].take(widget.max).toList(),
     );
   }
 
@@ -324,7 +353,7 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
       if (got.isEmpty) return;
       final m = got.first;
       final l = [...images];
-      l[i] = {'url': m['url'], 'thumb': m['thumb'], 'media_id': m['id'], 'alt': m['alt'] ?? alt};
+      l[i] = {'url': m['url'], 'thumb': m['thumb'], 'media_id': m['id'], 'alt': m['alt'] ?? alt, 'v': images[i]['v']};
       widget.onChanged(l);
       return;
     }
@@ -383,6 +412,7 @@ class _ProductImagesEditorState extends State<ProductImagesEditor> {
                           child: Stack(
                             children: [
                               NetImage((images[i]['thumb'] ?? images[i]['url'])?.toString(), size: 96, radius: 12),
+                              if ((widget.tagOf?.call(images[i]['v']) ?? '').isNotEmpty) PositionedDirectional(bottom: 4, start: 4, child: OptionTag(widget.tagOf!(images[i]['v']))),
                               if (i == 0)
                                 PositionedDirectional(
                                   top: 4,

@@ -829,6 +829,13 @@ class _PLine {
   /// IMEI / السيريال لكل قطعة (اختياري، العدد ≤ الكمية)
   List<String> serials;
 
+  /// سطر لخيار (لون/سعة). فاتورة محفوظة: الخادم يرجع الاسم «المنتج — أسود» بدون variant
+  bool get option => (p['variant'] ?? '').toString().isNotEmpty || (maybeOption && !plain);
+  bool get maybeOption => p['id'] != null && p['landed_cost'] != null && '${p['name']}'.contains(' — ');
+
+  /// تأكدنا من الخادم: منتج عادي و« — » جزء من اسمه (`_checkOptions`)
+  bool plain = false;
+
   static String _s(double v) => v.toStringAsFixed(3).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
 
   int get q => int.tryParse(qty.text.trim()) ?? 0;
@@ -870,6 +877,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
   bool busy = false;
   List<Map<String, dynamic>> files = [];
   bool filesChanged = false;
+  Future<void> _optionsChecked = Future.value();
 
   @override
   void initState() {
@@ -899,10 +907,27 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
       }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _optionsChecked = _checkOptions();
       final s = await _loadSuppliers();
       if (mounted) setState(() => suppliers = s);
     });
   }
+
+  /// أسطر محفوظة في اسمها « — »: خيار أو منتج عادي؟ (العادي لا يُرسل له variant_id وإلا الخادم يتجاهل «سعر البيع»)
+  Future<void> _checkOptions() => Future.wait([
+    for (final l in lines.where((l) => l.maybeOption))
+      () async {
+        try {
+          for (final q in {'${l.p['name']}', '${l.p['name']}'.split(' — ').first}) {
+            final r = await Pos.get(context, 'sell/products', {'q': q, 'per': 60});
+            final m = listOf(r['products']).where((x) => x['variant_id'] == l.p['variant_id']).firstOrNull;
+            if (m == null && mounted) continue;
+            if (mounted && (m?['variant'] ?? '').toString().isEmpty) setState(() => l.plain = true);
+            return;
+          }
+        } on ApiException catch (_) {}
+      }(),
+  ]);
 
   Future<List<Map<String, dynamic>>> _loadSuppliers() async {
     try {
@@ -975,6 +1000,8 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
       return;
     }
     setState(() => busy = true);
+    await _optionsChecked;
+    if (!mounted) return;
     final body = {
       'supplier_id': supplier,
       'supplier_ref': ref.text.trim(),
@@ -989,14 +1016,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
       'items': [
         // variant_id فقط للمنتج بخيارات (مقاس/لون): الخادم ما يحدّث «سعر البيع» إذا وصله variant_id
         for (final l in lines)
-          {
-            'product_id': l.p['product_id'],
-            if ((l.p['variant'] ?? '').toString().isNotEmpty) 'variant_id': l.p['variant_id'],
-            'qty': l.q,
-            'unit_cost': l.c,
-            'price': ?l.pr,
-            if (l.serials.isNotEmpty) 'serials': l.serials,
-          },
+          {'product_id': l.p['product_id'], if (l.option) 'variant_id': l.p['variant_id'], 'qty': l.q, 'unit_cost': l.c, 'price': ?l.pr, if (l.serials.isNotEmpty) 'serials': l.serials},
       ],
       if (receive) 'receive': true,
     };
@@ -1201,8 +1221,8 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
                     children: [
                       Text(
                         [l.p['name'], l.p['variant']].where((e) => e != null && e.toString().isNotEmpty).join(' — '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: l.option ? null : 2,
+                        overflow: l.option ? null : TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, height: 1.3),
                       ),
                       const SizedBox(height: 2),
@@ -1358,7 +1378,7 @@ class _PurchaseEditorState extends State<PurchaseEditor> {
 
   /// تعديل/إضافة SKU للمنتج ← PATCH admin/products/{id}/quick (بالسعر والكمية الحالية من GET admin/products/{id})
   Future<void> _editSku(_PLine l) async {
-    if ((l.p['variant'] ?? '').toString().isNotEmpty) {
+    if (l.option) {
       toast('هذا منتج بخيارات: عدّل SKU من صفحة المنتج.', error: true);
       return;
     }

@@ -199,6 +199,13 @@
   - `settings/ip_blocks_screen.dart`: `ActivityLogScreen` (السجل الكامل)، `IpBlocksScreen` (المحظورة / كل العناوين)، `showIpSheet`، `blockIp` بتحذير الشبكات المشتركة.
   - مكتبة الصور (المزيد ← مكتبة الصور): اسم/نص بديل، نقل، حذف (فردي أو تحديد)، إعادة تسمية وحذف المجلد (محتواه يصعد للأعلى). `used` في الخادم للأقسام والعلامات فقط ← التحذير يذكر المنتجات دائماً.
   - لم يُنفّذ (بانتظار المالك، رقم 8): الاستلام من المحل، مفتاح أسئلة المنتجات، الدخول بواتساب. ولم يطلب: 6 و10 و11 و12.
+- **«خيارات المنتج» (30 ديسمبر، متجر matjari 8aa9a40؛ `lib/screens/product_options.dart`، مثل الويب dashboard-options.js؛ اختبارات `test/product_options_test.dart`):**
+  `ProductOptions` (الموديل) + `ProductOptionsEditor` (بطاقة في المحرر `po_*`) + `ProductOptionsSummary` (صفحة المنتج `pd_options`). GET admin/products/{id} ← `option_set` (null = عادي) / `option_grid` / `option_left`،
+  وPOST يقبل `option_set {groups, rows[{id,key,price,qty,seen,cost?}]}` و`images[].v`. القواعد: `seen` يُرسل دائماً مع الصف (409 `option_stock_changed` ← `ApiException.data` فيه key و stock)؛
+  منتج عادي بقي عادياً ← **لا** يُرسل `option_set` (null تمسح الخيارات)؛ المحرر يُفتح دائماً من `openProductEditor` (بيانات حديثة من الخادم)؛ 9999 للخارجي ليست كمية.
+  الخادم يرفض للمنتج بخيارات: التحرير السريع، POST stock، شبكة نقطة البيع ← أزرارها مخفية. فاتورة شراء محفوظة: الأسطر بدون `variant` ← `_checkOptions` يعرف الخيار من sell/products.
+- **كلمة مرور المالك (30 ديسمبر):** `runOwner(context, (extra) => …)` في common.dart لأي طلب قد يرد `password_required` / `password_wrong` (PUT settings للبريد، PUT notifications، evolution connect/logout) ← `current_password`.
+  رمز المشرف والمدير في نقطة البيع 6 أرقام (الخادم يرفض الأقصر).
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
   من التطبيق بنفس شهادة التوقيع كانت تشارك نفس التوكن (خروج واحد يُخرج الثاني). عند التحديث تُنقل القيم القديمة مرة واحدة (إذا فيه إعدادات محفوظة).
 - **برنامج الويندوز «TopadStore» (desktop/، 17 ديسمبر):** نسخة من برنامج فينيسا (ريبو FenesiPos ‏desktop/) لمتجرنا: Electron يفتح لوحة الويب في نافذة خاصة
