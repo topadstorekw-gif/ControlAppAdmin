@@ -8,6 +8,7 @@
 ### الميزات
 
 - **خيارات المنتج: اللون، الرام، السعة، المقاس**
+  - على TestFlight 30 ديسمبر (البناء 117).
   - الوصف: في إضافة وتعديل المنتج بطاقة «خيارات المنتج»: لكل خيار سعره وتكلفته وكميته، ولكل لون صوره. المنتج الخارجي: متوفر/غير متوفر لكل خيار بدون كمية ولا تكلفة. الخيارات وكمياتها تظهر في صفحة المنتج، وعددها والنافد منها في القائمة، واسم الخيار كاملاً في شاشة البيع والمشتريات وتعديل الطلب.
   - القاعدة: `seen` مع كل صف، ولا يُرسل `option_set` لمنتج عادي بقي عادياً، والمحرر يُفتح ببيانات حديثة (`openProductEditor`).
   - الملفات: lib/screens/product_options.dart، lib/screens/products_screen.dart، lib/screens/catalog/product_images.dart، lib/screens/pos/، lib/screens/order_edit_screen.dart، test/product_options_test.dart
