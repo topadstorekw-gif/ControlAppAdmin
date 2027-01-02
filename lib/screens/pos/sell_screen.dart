@@ -8,6 +8,7 @@ import '../../core/api_client.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import 'option_picker.dart';
 import 'pos_core.dart';
 import 'pos_customers_screen.dart';
 import 'scan_screen.dart';
@@ -188,6 +189,7 @@ class _SellScreenState extends State<SellScreen> {
   int? category, brand;
   Timer? _debounce;
   final search = TextEditingController();
+  final searchFocus = FocusNode();
 
   @override
   void initState() {
@@ -199,6 +201,7 @@ class _SellScreenState extends State<SellScreen> {
   void dispose() {
     _debounce?.cancel();
     search.dispose();
+    searchFocus.dispose();
     cart.dispose();
     super.dispose();
   }
@@ -220,7 +223,7 @@ class _SellScreenState extends State<SellScreen> {
     if (loading || (!reset && page >= pages)) return;
     setState(() => loading = true);
     try {
-      final r = await Pos.get(context, 'sell/products', {'q': q, 'category': category, 'brand': brand, 'page': reset ? 1 : page + 1, 'per': 40});
+      final r = await Pos.get(context, 'sell/products', {'q': q, 'category': category, 'brand': brand, 'page': reset ? 1 : page + 1, 'per': 40, 'group': 1});
       if (!mounted) return;
       setState(() {
         if (reset) products.clear();
@@ -317,6 +320,7 @@ class _SellScreenState extends State<SellScreen> {
             child: TextField(
               key: const Key('sell_search'),
               controller: search,
+              focusNode: searchFocus,
               onChanged: _search,
               onSubmitted: _scan,
               textInputAction: TextInputAction.search,
@@ -404,10 +408,22 @@ class _SellScreenState extends State<SellScreen> {
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 20),
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: showImages ? .72 : 1.5),
           itemCount: products.length,
-          itemBuilder: (context, i) => _ProductCard(products[i], showImage: showImages, onTap: () => cart.add(products[i])),
+          itemBuilder: (context, i) => _ProductCard(products[i], showImage: showImages, onTap: () => _tapProduct(products[i])),
         ),
       ),
     );
+  }
+
+  /// منتج بخيارات ← يختار الخيار أولاً، والعادي يدخل الفاتورة بضغطة
+  Future<void> _tapProduct(Map<String, dynamic> p) async {
+    if (sellOptions(p) == null) return cart.add(p);
+    // قارئ البلوتوث يكتب في خانة البحث: ترجع له بعد الاختيار (إذا لوحة المفاتيح ما كانت ظاهرة)
+    final back = searchFocus.hasFocus && MediaQuery.viewInsetsOf(context).bottom == 0;
+    searchFocus.unfocus();
+    final v = await pickSellOption(context, p);
+    if (!mounted) return;
+    if (v != null) cart.add(v);
+    if (back) searchFocus.requestFocus();
   }
 
   Widget _bar() {
@@ -471,11 +487,12 @@ class _ProductCard extends StatelessWidget {
     final ext = isExternal(p);
     final low = !service && !ext && !out && stock <= n(p['low_stock']).toInt();
     final hasVariant = (p['variant'] ?? '').toString().isNotEmpty;
+    final options = sellOptions(p);
     final cs = Theme.of(context).colorScheme;
     return Pressable(
       onTap: onTap,
       child: Card(
-        key: Key('sp_${p['variant_id']}'),
+        key: Key(options != null ? 'sg_${p['product_id']}' : 'sp_${p['variant_id']}'),
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -516,7 +533,7 @@ class _ProductCard extends StatelessWidget {
                 children: [
                   Text(
                     '${p['name']}',
-                    maxLines: hasVariant ? 1 : 2,
+                    maxLines: hasVariant || (options != null && !showImage) ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, height: 1.25),
                   ),
@@ -530,14 +547,24 @@ class _ProductCard extends StatelessWidget {
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.25, color: Theme.of(context).colorScheme.primary),
                       ),
                     ),
+                  if (options != null) Padding(padding: const EdgeInsets.only(top: 2), child: SellOptionDots(options)),
                   const SizedBox(height: 3),
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          money(p['price']),
-                          style: const TextStyle(fontWeight: FontWeight.w900, color: Brand.red, fontSize: 13.5),
-                        ),
+                        child: options != null
+                            ? FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  p['from'] == true ? 'من ${money(p['price'])}' : money(p['price']),
+                                  style: const TextStyle(fontWeight: FontWeight.w900, color: Brand.red, fontSize: 13.5),
+                                ),
+                              )
+                            : Text(
+                                money(p['price']),
+                                style: const TextStyle(fontWeight: FontWeight.w900, color: Brand.red, fontSize: 13.5),
+                              ),
                       ),
                       if (!showImage)
                         Text(

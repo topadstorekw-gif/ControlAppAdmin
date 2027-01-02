@@ -205,6 +205,7 @@
   وPOST يقبل `option_set {groups, rows[{id,key,price,qty,seen,cost?}]}` و`images[].v`. القواعد: `seen` يُرسل دائماً مع الصف (409 `option_stock_changed` ← `ApiException.data` فيه key و stock)؛
   منتج عادي بقي عادياً ← **لا** يُرسل `option_set` (null تمسح الخيارات)؛ المحرر يُفتح دائماً من `openProductEditor` (بيانات حديثة من الخادم)؛ 9999 للخارجي ليست كمية.
   الخادم يرفض للمنتج بخيارات: التحرير السريع، POST stock، شبكة نقطة البيع ← أزرارها مخفية. فاتورة شراء محفوظة: الأسطر بدون `variant` ← `_checkOptions` يعرف الخيار من sell/products.
+- **البيع: منتج الخيارات بطاقة واحدة (2 يناير):** `option_picker.dart` ‏(`pickSellOption`، مفاتيح `sg_<product_id>` و`so_<نوع>_<قيمة>`) من `sell/products?group=1`. المشتريات واسترجاع المعلّقة تبقى بدون `group`.
 - **كلمة مرور المالك (30 ديسمبر):** `runOwner(context, (extra) => …)` في common.dart لأي طلب قد يرد `password_required` / `password_wrong` (PUT settings للبريد، PUT notifications، evolution connect/logout) ← `current_password`.
   رمز المشرف والمدير في نقطة البيع 6 أرقام (الخادم يرفض الأقصر).
 - Keychain لكل تطبيق (16 ديسمبر): `DeviceStorage` يحفظ token/device_id/trust_token في `accountName` عشوائي (`keychain_ns` في SharedPreferences)، لأن نسخة ثانية
