@@ -22,6 +22,7 @@ import 'pos/pos_customers_screen.dart';
 import 'pos/pos_hub_screen.dart';
 import 'pos/sales_screen.dart';
 import 'pos/sell_screen.dart';
+import 'questions_screen.dart';
 import 'returns_screen.dart';
 import 'reviews_screen.dart';
 import 'settings/activity_screen.dart';
@@ -137,6 +138,7 @@ class MoreScreen extends StatelessWidget {
           ]),
           group(l.t('management'), [
             tile(Icons.star_rounded, 'reviews', const ReviewsScreen(), badge: sync.pendingReviews, color: Brand.orange),
+            tile(Icons.forum_rounded, 'questions', const QuestionsScreen(), color: Brand.teal),
             tile(Icons.assignment_return_rounded, 'returns', const ReturnsScreen(), color: Brand.orange),
             tile(Icons.insights_rounded, 'activity', const ActivityScreen(), show: s.can('activity_view'), color: const Color(0xFF0891B2)),
             tile(Icons.history_rounded, 'activity_log', const ActivityLogScreen(), show: s.can('activity_view'), color: Brand.blue),

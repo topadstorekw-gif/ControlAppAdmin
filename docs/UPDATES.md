@@ -13,6 +13,13 @@
   - الملفات: lib/screens/pos/option_picker.dart، lib/screens/pos/sell_screen.dart، test/pos_options_test.dart
   - على TestFlight 2 يناير (البناء 118).
 
+### المشاكل والإصلاحات
+
+- **إشعار «سؤال جديد عن منتج» كان يفتح التقييمات** (لاحظها المالك؛ محفوظ بدون بناء حتى يطلب)
+  - السبب: المتجر يرسل السؤال بنوع `review_new` نفسه، و`PushTarget` كان يعتبر كل `review_new` بدون `order_id` تقييماً.
+  - الإصلاح: `review_new` مع `product_id` وبدون `review_id` ← `QuestionsScreen`. التقييم معه `review_id` دائماً فيبقى يفتح التقييمات. وأضيفت «أسئلة المنتجات» في «المزيد» تحت التقييمات.
+  - الملفات: lib/screens/home_shell.dart، lib/screens/more_screen.dart، lib/core/l10n.dart، test/sync_push_test.dart
+
 ## 30 ديسمبر 2026
 
 ### الميزات

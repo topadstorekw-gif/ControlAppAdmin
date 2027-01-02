@@ -20,6 +20,7 @@ import 'orders_screen.dart';
 import 'pos/sales_screen.dart';
 import 'products_screen.dart';
 import '../widgets/amazon_nav.dart';
+import 'questions_screen.dart';
 import 'reviews_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -72,6 +73,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       'order' => OrderDetailScreen(orderId: t.id!),
       'product' => ProductDetailScreen(productId: t.id!),
       'reviews' => const ReviewsScreen(),
+      'questions' => const QuestionsScreen(),
       'sale' => SaleDetailScreen(id: t.id!),
       _ => null,
     };
@@ -130,7 +132,7 @@ class PushTarget {
   const PushTarget(this.tab, this.kind, [this.id]);
 
   final int tab;
-  final String? kind; // order | product | reviews | sale | null
+  final String? kind; // order | product | reviews | questions | sale | null
   final int? id;
 
   static PushTarget of(Map<String, dynamic> d) {
@@ -150,6 +152,8 @@ class PushTarget {
         // تقييم توصيل سيئ 😞 يصل بنفس النوع ومعه order_id ← يفتح الطلب نفسه
         final ro = id('order_id');
         if (ro != null) return PushTarget(1, 'order', ro);
+        // سؤال عن منتج يصل بنفس النوع ومعه product_id فقط (التقييم معه review_id دائماً)
+        if (id('review_id') == null && id('product_id') != null) return const PushTarget(4, 'questions');
         return const PushTarget(4, 'reviews');
       default:
         return const PushTarget(0, null);

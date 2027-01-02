@@ -57,6 +57,7 @@ class L10n {
     'customers': ['العملاء', 'Customers'],
     'more': ['المزيد', 'More'],
     'reviews': ['التقييمات', 'Reviews'],
+    'questions': ['أسئلة المنتجات', 'Product questions'],
     'sales': ['المبيعات', 'Sales'],
     'avg_order': ['متوسط الطلب', 'Avg. order'],
     'new_customers': ['عملاء جدد', 'New customers'],
